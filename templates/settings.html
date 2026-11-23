@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Account settings</title>
   <style>
@@ -11,7 +12,8 @@
     h1 { margin-top: 12px; font: 700 2.6rem Georgia, serif; }
     form { display: grid; gap: 16px; }
     label { display: block; margin-bottom: 6px; color: #6b7d73; font-size: .78rem; font-weight: 700; }
-    input { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #d8e5dc; border-radius: 4px; font-size: 1rem; }
+    input, select, textarea { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #d8e5dc; border-radius: 4px; background:#fff; font: 1rem Arial, sans-serif; }
+    textarea { min-height: 100px; resize: vertical; }
     button { padding: 13px; border: 0; border-radius: 4px; background: #1f7655; color: #fff; font-weight: 700; cursor: pointer; }
     a { color: #1f7655; font-weight: 700; text-decoration: none; }
     .muted { color: #6b7d73; line-height: 1.5; }
@@ -21,7 +23,20 @@
     legend { padding: 0 8px; font: 700 1.25rem Georgia, serif; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
     .hint { margin: 0; color: #6b7d73; font-size: .82rem; line-height: 1.45; }
-    .danger { margin-top: 28px; padding: 22px; border: 1px solid #f3b7b2; border-radius: 6px; background: #fff8f7; }
+    .checks { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .check { display:flex; align-items:center; gap:8px; margin:0; color:#183027; font-size:.9rem; }
+    .check input { width:auto; }
+    .section-panel { border:1px solid #d8e5dc; border-radius:6px; background:#fff; }
+    .section-panel summary { padding:17px 19px; color:#183027; font:700 1.15rem Georgia,serif; cursor:pointer; list-style:none; }
+    .section-panel summary::-webkit-details-marker { display:none; }
+    .section-panel summary::after { content:"+"; float:right; color:#1f7655; font-family:Arial,sans-serif; }
+    .section-panel[open] summary { border-bottom:1px solid #d8e5dc; }
+    .section-panel[open] summary::after { content:"−"; }
+    .section-body { display:grid; gap:16px; padding:19px; }
+    .section-body fieldset { margin:0; }
+    .danger { margin-top: 20px; border: 1px solid #f3b7b2; border-radius: 6px; background: #fff8f7; }
+    .danger summary { padding:17px 19px; color:#b42318; font-weight:700; cursor:pointer; }
+    .danger-inner { padding:0 19px 19px; }
     .danger button { background: #b42318; }
     @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } .card { padding: 24px; } }
   </style>
@@ -31,14 +46,48 @@
     <p><a href="/dashboard">← Back to dashboard</a></p>
     <div class="card">
       <h1>Account settings</h1>
-      <p class="muted">Update the name customers see and secure the owner login. Confirm your current password to save any changes.</p>
-      <p class="muted">Customer quote link: <a href="/q/{{ business.slug }}">getcleaningquote.co/q/{{ business.slug }}</a></p>
+      <p class="muted">Manage your public profile, pricing, and login.</p>
+      <p><a href="/q/{{ business.slug }}">View customer page ↗</a></p>
       {% if updated %}<p class="success">Settings updated successfully.</p>{% endif %}
       {% if error %}<p class="error">{{ error }}</p>{% endif %}
       <form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div><label for="name">BUSINESS NAME</label><input id="name" name="name" maxlength="120" value="{{ form_name if form_name is defined else business.name }}" required></div>
         <div><label for="email">OWNER LOGIN EMAIL</label><input id="email" name="email" type="email" maxlength="254" value="{{ form_email if form_email is defined else business.email }}" required></div>
+        <details class="section-panel">
+          <summary>Public profile</summary>
+          <div class="section-body">
+          <input type="hidden" name="profile_fields_present" value="yes">
+          <p class="hint">This information appears on your customer quote page. Do not publish a home address unless it is also your public business address.</p>
+          <div><label for="provider_type">ACCOUNT TYPE</label><select id="provider_type" name="provider_type">{% for value, label in provider_type_options.items() %}<option value="{{ value }}" {% if profile.provider_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+          <div><label for="description">ABOUT YOUR BUSINESS</label><textarea id="description" name="description" maxlength="1200" placeholder="Describe your experience and what makes your service different.">{{ profile.description }}</textarea></div>
+          <div>
+            <label>SERVICES OFFERED</label>
+            <div class="checks">{% for value, label in profile_service_options.items() %}<label class="check"><input type="checkbox" name="services" value="{{ value }}" {% if value in profile.services %}checked{% endif %}>{{ label }}</label>{% endfor %}</div>
+          </div>
+          <div><label for="service_areas">SERVICE AREAS</label><input id="service_areas" name="service_areas" maxlength="500" value="{{ profile.service_areas }}" placeholder="Dallas, Plano, Frisco, ZIP 75201"></div>
+          <div><label for="languages">LANGUAGES</label><input id="languages" name="languages" maxlength="400" value="{{ profile.languages|join(', ') }}" placeholder="English, Spanish"></div>
+          <label class="check"><input type="checkbox" name="same_day" value="yes" {% if profile.same_day %}checked{% endif %}> Same-day requests may be available</label>
+          <div class="grid">
+            <div><label for="availability">AVAILABILITY</label><select id="availability" name="availability">{% for value, label in availability_options.items() %}<option value="{{ value }}" {% if profile.availability == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+            <div><label for="years_experience">YEARS OF EXPERIENCE</label><input id="years_experience" name="years_experience" type="number" min="0" max="100" value="{{ profile.years_experience if profile.years_experience is not none else '' }}"></div>
+          </div>
+          <div><label for="hourly_rate">HOURLY RATE FOR INDEPENDENT CLEANERS ($)</label><input id="hourly_rate" name="hourly_rate" type="number" min="10" max="500" value="{{ profile.hourly_rate if profile.hourly_rate is not none else '' }}" placeholder="35"><p class="hint">Optional. Displayed as “From $35/hour” when the account type is Independent cleaner.</p></div>
+          <div class="grid">
+            <div><label for="public_phone">PUBLIC PHONE</label><input id="public_phone" name="public_phone" type="tel" maxlength="40" value="{{ profile.public_phone }}" placeholder="(555) 010-0000"></div>
+            <div><label for="website_url">WEBSITE</label><input id="website_url" name="website_url" type="url" maxlength="500" value="{{ profile.website_url }}" placeholder="https://example.com"></div>
+          </div>
+          <div>
+            <label>EXTERNAL MARKETPLACE PROFILES</label>
+            <p class="hint">Optional. Add links to your own profiles or listings. Visitors will be sent to the original marketplace.</p>
+            {% for source, label in marketplace_options.items() %}<div style="margin-top:10px"><label for="marketplace_{{ source }}">{{ label|upper }}</label><input id="marketplace_{{ source }}" name="marketplace_{{ source }}" type="url" maxlength="500" value="{{ profile.marketplace_links.get(source, '') }}" placeholder="https://..."></div>{% endfor %}
+          </div>
+          <div><label for="photo_urls">PHOTO LINKS (UP TO 3, ONE PER LINE)</label><textarea id="photo_urls" name="photo_urls" placeholder="https://example.com/team.jpg&#10;https://example.com/clean-kitchen.jpg">{{ profile.photo_urls|join('\n') }}</textarea><p class="hint">Use direct HTTPS image links. The first photo becomes the main profile photo.</p></div>
+          </div>
+        </details>
+        <details class="section-panel">
+          <summary>Pricing and discounts</summary>
+          <div class="section-body">
         <fieldset>
           <legend>Starting prices</legend>
           <p class="hint">Set the starting estimate for each property type. Prices are in dollars.</p>
@@ -66,12 +115,15 @@
             <div><label for="monthly_discount">MONTHLY (%)</label><input id="monthly_discount" name="monthly_discount" type="number" min="0" max="50" value="{{ pricing.monthly_discount }}" required></div>
           </div>
         </fieldset>
+          </div>
+        </details>
         <div><label for="new_password">NEW PASSWORD (LEAVE BLANK TO KEEP CURRENT)</label><input id="new_password" name="new_password" type="password" minlength="10" autocomplete="new-password"></div>
         <div><label for="current_password">CURRENT PASSWORD</label><input id="current_password" name="current_password" type="password" autocomplete="current-password" required></div>
         <button type="submit">Save settings</button>
       </form>
-      <div class="danger">
-        <h2>Delete account</h2>
+      <details class="danger">
+        <summary>Delete account</summary>
+        <div class="danger-inner">
         <p class="hint">Permanently deletes this business workspace and all of its quote requests. This cannot be undone.</p>
         {% if delete_error %}<p class="error">{{ delete_error }}</p>{% endif %}
         <form method="post" action="/settings/delete">
@@ -80,7 +132,8 @@
           <div><label for="delete_password">CURRENT PASSWORD</label><input id="delete_password" name="current_password" type="password" autocomplete="current-password" required></div>
           <button type="submit">Permanently delete workspace</button>
         </form>
-      </div>
+        </div>
+      </details>
     </div>
   </div>
 </body>

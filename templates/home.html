@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ business.name if business else 'Clean Co.' }} | Home cleaning</title>
   <meta name="description" content="Request a cleaning quote from {{ business.name if business else 'this cleaning business' }}.">
@@ -28,10 +29,19 @@
     .trust-item { color: var(--muted); font-size: .78rem; font-weight: 700; }
     .trust-item strong { display: block; margin-bottom: 4px; color: var(--ink); font: 700 1.25rem Georgia, serif; }
     .hero-visual { position: relative; min-height: 530px; }
-    .hero-photo { height: 480px; border-radius: 8px; background: linear-gradient(180deg, transparent 50%, #123e2d88), url('https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1000&q=85') center/cover; box-shadow: 18px 18px 0 var(--mint); }
+    .hero-photo { overflow:hidden; height: 480px; border-radius: 8px; box-shadow: 18px 18px 0 var(--mint); }
+    .hero-photo.default-photo { background: linear-gradient(180deg, transparent 50%, #123e2d88), url('https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1000&q=85') center/cover; }
+    .hero-photo img { width:100%; height:100%; object-fit:cover; }
+    .photo-thumbnails { position:absolute; left:-18px; bottom:5px; display:flex; gap:8px; }
+    .photo-thumbnails img { width:78px; height:78px; border:4px solid white; border-radius:7px; background:white; object-fit:cover; box-shadow:0 8px 25px #172d2530; }
     .photo-caption { position: absolute; right: -18px; bottom: 22px; max-width: 210px; padding: 17px; border-radius: 5px; background: var(--white); box-shadow: 0 14px 35px #172d2520; font-size: .82rem; line-height: 1.45; }
     .stars { color: var(--yellow); letter-spacing: .1em; }
     .caption-name { display: block; margin-top: 9px; color: var(--muted); font-size: .72rem; font-weight: 700; }
+    .profile-contact { display:flex; flex-wrap:wrap; gap:14px; margin-top:16px; }
+    .profile-contact a { color:var(--green); font-size:.86rem; font-weight:800; text-decoration:none; }
+    .marketplace-links { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:13px; color:var(--muted); font-size:.76rem; }
+    .marketplace-links a { padding:6px 9px; border:1px solid var(--line); border-radius:4px; background:white; color:var(--green); font-weight:800; text-decoration:none; }
+    .availability { display:inline-block; margin-bottom:8px; padding:6px 9px; border-radius:4px; background:var(--mint); color:var(--green); font-size:.72rem; font-weight:800; }
     .services { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 38px 0 60px; border-top: 1px solid var(--line); }
     .service-intro { grid-row: span 2; padding-right: 25px; }
     h2 { margin: 8px 0 10px; font: 700 2.15rem/1 Georgia, serif; letter-spacing: -.03em; }
@@ -71,21 +81,21 @@
     <main>
       <section class="hero">
         <div>
-          <div class="eyebrow">A fresh start, every time</div>
+          <div class="eyebrow">{{ provider_type_options.get(profile.provider_type, 'Cleaning provider') }}{% if profile.service_areas %} · {{ profile.service_areas }}{% endif %}</div>
           <h1>Your home, back to feeling like home.</h1>
-          <p class="lead">Thoughtful, dependable cleaning for busy homes, short-term rentals, and small offices. Tell us what needs doing and get a clear estimate in minutes.</p>
+          <p class="lead">{{ profile.description or 'Thoughtful, dependable cleaning for busy homes, short-term rentals, and small offices. Tell us what needs doing and get a clear estimate in minutes.' }}</p>
           <div class="hero-actions"><a class="primary" href="#quote">Get a free estimate</a><a class="text-link" href="#services">Explore services →</a></div>
-          <div class="trust-row"><div class="trust-item"><strong>Clear</strong>starting estimates</div><div class="trust-item"><strong>Flexible</strong>service schedules</div><div class="trust-item"><strong>Simple</strong>quote requests</div></div>
+          <div class="trust-row">{% if profile.provider_type == 'independent' and profile.hourly_rate %}<div class="trust-item"><strong>${{ profile.hourly_rate }}/hour</strong>starting hourly rate</div>{% endif %}<div class="trust-item"><strong>{{ review_summary.average or 'New' }}</strong>{{ (review_summary.count|string) ~ ' verified reviews' if review_summary.count else 'to verified reviews' }}</div><div class="trust-item"><strong>{{ response_label }}</strong>based on platform activity</div><div class="trust-item"><strong>{{ availability_options.get(profile.availability, 'Contact us') }}</strong>current availability</div></div>
+          {% if profile.languages or profile.same_day %}<p class="profile-contact">{% if profile.languages %}Languages: {{ profile.languages|join(', ') }}{% endif %}{% if profile.same_day %} · Same-day requests may be available{% endif %}</p>{% endif %}
+          {% if profile.public_phone or profile.website_url %}<div class="profile-contact">{% if profile.public_phone %}<a href="tel:{{ profile.public_phone }}">{{ profile.public_phone }}</a>{% endif %}{% if profile.website_url %}<a href="{{ profile.website_url }}" target="_blank" rel="noopener noreferrer">Visit website ↗</a>{% endif %}</div>{% endif %}
+          {% if profile.marketplace_links %}<div class="marketplace-links"><span>Also listed on</span>{% for source, url in profile.marketplace_links.items() %}<a href="{{ url }}" target="_blank" rel="nofollow noopener noreferrer">{{ marketplace_options[source] }} ↗</a>{% endfor %}</div>{% endif %}
         </div>
-        <div class="hero-visual"><div class="hero-photo"></div><div class="photo-caption">A straightforward way to request the cleaning service your space needs.<span class="caption-name">GET CLEANING QUOTE</span></div></div>
+        <div class="hero-visual">{% if profile.photo_urls %}<div class="hero-photo"><img src="{{ profile.photo_urls[0] }}" alt="{{ business.name }} cleaning service" referrerpolicy="no-referrer"></div>{% if profile.photo_urls|length > 1 %}<div class="photo-thumbnails">{% for photo_url in profile.photo_urls[1:] %}<img src="{{ photo_url }}" alt="{{ business.name }} work photo" loading="lazy" referrerpolicy="no-referrer">{% endfor %}</div>{% endif %}{% else %}<div class="hero-photo default-photo"></div>{% endif %}<div class="photo-caption"><span class="availability">{{ availability_options.get(profile.availability, 'Contact for availability') }}</span>A straightforward way to request the cleaning service your space needs.<span class="caption-name">{{ business.name|upper }}</span></div></div>
       </section>
 
       <section class="services" id="services">
-        <div class="service-intro"><div class="eyebrow">What we take care of</div><h2>Small details. Big difference.</h2><p>Every visit is shaped around your space, your priorities, and the way you live.</p></div>
-        <div class="service"><span class="service-icon">⌂</span><div><strong>Home cleaning</strong><small>Kitchens, bedrooms, bathrooms</small></div></div>
-        <div class="service"><span class="service-icon">✦</span><div><strong>Move-in / move-out</strong><small>A clean slate for what comes next</small></div></div>
-        <div class="service"><span class="service-icon">▣</span><div><strong>Airbnb turnovers</strong><small>Guest-ready between every stay</small></div></div>
-        <div class="service"><span class="service-icon">▤</span><div><strong>Small offices</strong><small>Calm, polished workspaces</small></div></div>
+        <div class="service-intro"><div class="eyebrow">What we take care of</div><h2>Small details. Big difference.</h2><p>{% if profile.service_areas %}Serving {{ profile.service_areas }}.{% else %}Every visit is shaped around your space, your priorities, and the way you live.{% endif %}</p></div>
+        {% for service in profile.services %}<div class="service"><span class="service-icon">✓</span><div><strong>{{ profile_service_options[service] }}</strong><small>{% if profile.provider_type == 'independent' and profile.hourly_rate %}From ${{ profile.hourly_rate }}/hour{% elif service in pricing %}Starting at ${{ pricing[service] }}{% else %}Contact us for a quote{% endif %}</small></div></div>{% endfor %}
       </section>
 
       <section class="quote-section" id="quote">
@@ -93,7 +103,8 @@
         <div class="panel"><h2>Request a quote</h2><p class="form-note">A few details help us make your estimate more useful.</p><form action="/quote-requests" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="business_id" value="{{ business_id }}"><div><label for="customer_name">YOUR NAME</label><input id="customer_name" name="customer_name" maxlength="120" required placeholder="Alex Morgan"></div><div class="row"><div><label for="email">EMAIL</label><input id="email" name="email" type="email" maxlength="254" required placeholder="alex@example.com"></div><div><label for="phone">PHONE</label><input id="phone" name="phone" type="tel" maxlength="40" required placeholder="(555) 010-0000"></div></div><div class="row"><div><label for="property_type">PROPERTY TYPE</label><select id="property_type" name="property_type"><option value="home">Home</option><option value="apartment">Apartment</option><option value="office">Office</option><option value="airbnb">Airbnb</option></select></div><div><label for="frequency">HOW OFTEN?</label><select id="frequency" name="frequency"><option value="one-off">One-off clean</option><option value="weekly">Every week</option><option value="biweekly">Every two weeks</option><option value="monthly">Once a month</option></select></div></div><div class="row"><div><label for="bedrooms">BEDROOMS</label><input id="bedrooms" name="bedrooms" type="number" min="0" max="20" value="2" required></div><div><label for="bathrooms">BATHROOMS</label><input id="bathrooms" name="bathrooms" type="number" min="1" max="20" value="1" required></div></div><div><label for="notes">WHAT SHOULD WE KNOW?</label><textarea id="notes" name="notes" rows="3" maxlength="2000" placeholder="Pets, priorities, access details..."></textarea></div><label class="consent"><input name="consent" type="checkbox" value="yes" required><span>I agree that {{ business.name }} and Get Cleaning Quote may use these details to prepare and follow up on this request. See the <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms</a>.</span></label><button type="submit">Get my estimate →</button></form></div>
       </section>
     </main>
-    <footer><span>{{ business.name if business else 'Get Cleaning Quote' }} · cleaning that gives you your time back</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span></footer>
+    <footer id="safety"><span>{{ business.name if business else 'Get Cleaning Quote' }} · cleaning that gives you your time back</span><span><a href="/q/{{ business.slug }}/report">Report profile</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span></footer>
   </div>
+  <script>const notes=document.querySelector('#notes');if(notes){const wrap=document.createElement('div');wrap.innerHTML='<label for="preferred_date">PREFERRED CLEANING DATE</label><input id="preferred_date" name="preferred_date" type="date">';notes.closest('div').before(wrap);}</script>
 </body>
 </html>

@@ -36,11 +36,14 @@ DEBUG=False
 RATELIMIT_STORAGE_URI=memory://
 RESEND_API_KEY=<transactional-email-api-key>
 MAIL_FROM=Get Cleaning Quote <quotes@getcleaningquote.co>
+GOOGLE_PLACES_API_KEY=<server-side-google-places-api-key>
 ```
 
 When `DATABASE_URL` is present, the app uses PostgreSQL instead of SQLite and creates or updates the required schema on startup. Do not commit the connection string. Each cleaning business receives an isolated workspace and a public quote page at `/q/<business-slug>`. For multiple web instances, point `RATELIMIT_STORAGE_URI` at a shared rate-limit store supported by Flask-Limiter rather than its in-memory default.
 
 Transactional email uses Resend's HTTPS API because free Render web services block outbound SMTP ports. Verify the sending domain with Resend, then configure `RESEND_API_KEY` and `MAIL_FROM` in Render. Quote submissions remain available if email is temporarily unavailable, but proposals are only marked `sent` after successful delivery.
+
+The consumer directory at `/cleaners` uses Google Places API (New) Text Search. Enable Places API (New) in Google Cloud, create a server-side API key with API and application restrictions, and configure `GOOGLE_PLACES_API_KEY`. Directory searches retrieve current business information live and do not copy Google reviews into the application database.
 
 ### Render setup
 

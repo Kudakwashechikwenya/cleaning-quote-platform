@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Find local cleaning companies | Get Cleaning Quote</title>
+  <meta name="description" content="Find and compare local cleaning companies and independent cleaners by location, service, and price.">
+  <link rel="canonical" href="https://getcleaningquote.co/cleaners">
+  <style>
+    :root { --ink:#17352b; --body:#52675f; --green:#176e4e; --dark:#0f513a; --paper:#fffdf8; --soft:#f1f5ef; --line:#d7e2da; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    a { color:var(--green); }
+    .shell { width:min(1050px,calc(100% - 38px)); margin:auto; }
+    nav { display:flex; justify-content:space-between; align-items:center; min-height:72px; border-bottom:1px solid var(--line); }
+    .brand { color:var(--ink); font-weight:850; text-decoration:none; }
+    .nav-links { display:flex; align-items:center; gap:20px; }
+    .nav-links a { color:var(--body); font-size:.86rem; font-weight:700; text-decoration:none; }
+    .hero { padding:64px 0 34px; text-align:center; }
+    h1 { max-width:720px; margin:0 auto 14px; font-size:clamp(2.2rem,5vw,4rem); line-height:1.05; letter-spacing:-.045em; }
+    .lead { max-width:610px; margin:auto; color:var(--body); font-size:1.05rem; line-height:1.6; }
+    .search { display:grid; grid-template-columns:1.3fr 1fr 1fr .8fr; gap:10px; max-width:1050px; margin:30px auto 0; padding:14px; border:1px solid var(--line); border-radius:10px; background:white; box-shadow:0 12px 35px rgba(23,53,43,.07); }
+    .search-button { grid-column:4; }
+    input,select,button { min-height:48px; padding:0 13px; border:1px solid #c7d6cb; border-radius:6px; background:white; color:var(--ink); font:inherit; }
+    button,.button { display:inline-flex; align-items:center; justify-content:center; border-color:var(--green); background:var(--green); color:white; font-weight:800; text-decoration:none; cursor:pointer; }
+    button:hover,.button:hover { background:var(--dark); }
+    .search-button[disabled] { opacity:.78; cursor:wait; }
+    .spinner { display:none; width:16px; height:16px; margin-right:8px; border:2px solid rgba(255,255,255,.45); border-top-color:white; border-radius:50%; animation:spin .7s linear infinite; }
+    .is-loading .spinner { display:inline-block; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    .results-head { display:flex; justify-content:space-between; align-items:end; gap:20px; margin:36px 0 15px; }
+    .results-head h2 { margin:0; font-size:1.45rem; }
+    .attribution { color:#64776f; font-size:.76rem; }
+    .results { display:grid; gap:12px; }
+    .card { display:grid; grid-template-columns:1fr auto; gap:20px; padding:20px; border:1px solid var(--line); border-radius:9px; background:white; }
+    .card h3 { margin:0 0 7px; font-size:1.2rem; }
+    .address,.details { margin:5px 0; color:var(--body); font-size:.9rem; line-height:1.5; }
+    .rating { display:inline-flex; gap:7px; align-items:center; margin-top:8px; padding:6px 9px; border-radius:5px; background:var(--soft); font-size:.86rem; }
+    .rating strong { color:#a05b00; }
+    .badges { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
+    .badge { display:inline-flex; padding:6px 9px; border-radius:5px; background:var(--soft); color:var(--ink); font-size:.82rem; font-weight:750; }
+    .price { background:#e5f3eb; color:var(--dark); }
+    .verified { background:#e5effa;color:#24557a; }
+    .actions { display:flex; align-items:center; gap:9px; }
+    .actions a { padding:10px 12px; border-radius:6px; font-size:.85rem; font-weight:750; white-space:nowrap; }
+    .actions .maps { border:1px solid var(--green); text-decoration:none; }
+    .favorite { min-height:38px;padding:8px 10px;border-color:#c7d6cb;background:white;color:var(--ink);font-size:.84rem; }
+    .favorite[aria-pressed="true"] { border-color:#d69b26;background:#fff8df;color:#725000; }
+    .directory-tools { display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin:0 0 15px; }
+    .directory-tools a,.directory-tools button { min-height:36px;padding:7px 10px;font-size:.8rem; }
+    .compare-toggle { display:flex; align-items:center; gap:7px; padding:9px 11px; border:1px solid #c7d6cb; border-radius:6px; color:var(--ink); font-size:.84rem; font-weight:750; cursor:pointer; white-space:nowrap; }
+    .compare-toggle input { min-height:0; margin:0; accent-color:var(--green); }
+    .compare-bar { position:sticky; bottom:14px; z-index:2; display:flex; justify-content:space-between; align-items:center; gap:18px; margin:18px 0; padding:13px 16px; border-radius:9px; background:var(--ink); color:white; box-shadow:0 12px 35px rgba(23,53,43,.22); }
+    .compare-bar[hidden] { display:none; }
+    .compare-bar button { min-height:40px; }
+    .compare-bar button:disabled { opacity:.5; cursor:not-allowed; }
+    .compare-actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .quote-selected { min-height:40px; padding:0 13px; border:1px solid white; border-radius:6px; background:white; color:var(--ink); font-size:.84rem; font-weight:800; text-decoration:none; }
+    .quote-selected[hidden] { display:none; }
+    dialog { width:min(850px,calc(100% - 30px)); padding:0; border:0; border-radius:12px; color:var(--ink); box-shadow:0 24px 70px rgba(0,0,0,.25); }
+    dialog::backdrop { background:rgba(12,31,24,.58); }
+    .compare-dialog { padding:24px; }
+    .compare-dialog header { display:flex; justify-content:space-between; align-items:center; gap:20px; }
+    .compare-dialog h2 { margin:0; }
+    .close-dialog { min-height:38px; background:white; color:var(--green); }
+    .compare-table-wrap { overflow-x:auto; margin-top:18px; }
+    .compare-table { width:100%; border-collapse:collapse; min-width:540px; }
+    .compare-table th,.compare-table td { padding:12px; border:1px solid var(--line); text-align:left; vertical-align:top; }
+    .compare-table th { background:var(--soft); }
+    .empty,.error,.notice { padding:18px; border-radius:7px; text-align:center; }
+    .empty { background:var(--soft); color:var(--body); }
+    .error { background:#fff1f0; color:#9b2c24; }
+    .notice { background:#fff8df; color:#725b00; }
+    .claim { display:flex; justify-content:space-between; align-items:center; gap:25px; margin:50px 0; padding:25px; border-radius:10px; background:var(--ink); color:white; }
+    .claim h2 { margin:0 0 6px; }
+    .claim p { margin:0; color:#d4e0da; }
+    .claim .button { padding:11px 15px; white-space:nowrap; }
+    footer { padding:28px 0; border-top:1px solid var(--line); color:var(--body); font-size:.82rem; }
+    @media(max-width:900px) { .search{grid-template-columns:1fr 1fr}.search-button{grid-column:1/-1} }
+    @media(max-width:720px) { nav{align-items:flex-start;padding:12px 0}.brand{font-size:.83rem}.nav-links{justify-content:flex-end;flex-wrap:wrap;gap:7px 12px}.nav-links a{font-size:.74rem}.hero{padding-top:46px}.search{grid-template-columns:1fr}.search-button{grid-column:auto}.card{grid-template-columns:1fr}.actions{flex-wrap:wrap}.claim{align-items:flex-start;flex-direction:column}.results-head{align-items:flex-start;flex-direction:column;gap:5px} }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <nav><a class="brand" href="/">Get Cleaning Quote</a><div class="nav-links"><a href="/cleaners">Find cleaners</a><a href="/#for-businesses">For cleaning businesses</a><a href="/#feedback">Feedback</a><a href="/login">Log in</a></div></nav>
+    <main>
+      <section class="hero">
+        <h1>Find cleaners near you.</h1>
+        <p class="lead">Compare independent cleaners and cleaning companies by service, price, and available business information.</p>
+        <form class="search" action="/cleaners" method="get" data-search-form>
+          <input name="location" value="{{ location }}" maxlength="120" placeholder="City or ZIP code" aria-label="City or ZIP code" required>
+          <select name="service" aria-label="Cleaning service">{% for value, label in services.items() %}<option value="{{ value }}" {% if service == value %}selected{% endif %}>{{ label|title }}</option>{% endfor %}</select>
+          <select name="provider_type" aria-label="Provider type"><option value="all">All providers</option>{% for value, label in provider_types.items() %}<option value="{{ value }}" {% if provider_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+          <input name="max_price" value="{{ max_price }}" type="number" min="10" max="5000" step="1" placeholder="Max price" aria-label="Maximum starting price">
+          <select name="availability" aria-label="Availability"><option value="all">Any availability</option>{% for value, label in availability_options.items() %}<option value="{{ value }}" {% if availability == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+          <select name="sort" aria-label="Sort results"><option value="relevance">Best match</option><option value="price" {% if sort == 'price' %}selected{% endif %}>Lowest platform price</option><option value="rating" {% if sort == 'rating' %}selected{% endif %}>Highest Google rating</option><option value="reviews" {% if sort == 'reviews' %}selected{% endif %}>Most Google reviews</option></select>
+          <input name="language" value="{{ language }}" maxlength="80" placeholder="Language" aria-label="Language">
+          <label class="compare-toggle"><input type="checkbox" name="same_day" value="yes" {% if same_day %}checked{% endif %}> Same-day</label>
+          <button class="search-button" type="submit"><span class="spinner" aria-hidden="true"></span><span class="search-button-text">Search cleaners</span></button>
+          <span class="search-status" role="status" aria-live="polite" hidden></span>
+        </form>
+      </section>
+
+      {% if searched %}
+        <div class="results-head"><h2>Cleaning providers{% if location %} near {{ location }}{% endif %}</h2>{% if has_google_results %}<span class="attribution">Some business information provided by Google Maps</span>{% endif %}</div>
+        {% if notice %}<p class="notice">{{ notice }} Registered platform profiles are shown below.</p>{% endif %}
+        {% if error %}<p class="error">{{ error }}</p>
+        {% elif results %}
+          <div class="directory-tools"><button class="save-search" type="button">Save this search</button><a href="https://www.google.com/maps/search/?api=1&amp;query={{ ('cleaning services in ' ~ location)|urlencode }}" target="_blank" rel="noopener noreferrer">View area on Google Maps ↗</a></div>
+          <div class="results">
+            {% for cleaner in results %}
+              <article class="card" data-name="{{ cleaner.name }}" data-business-id="{{ cleaner.business_id or '' }}" data-address="{{ cleaner.address }}" data-provider="{{ cleaner.provider_label }}" data-price="{{ cleaner.price_label }}" data-rating="{{ cleaner.rating if cleaner.rating is not none else 'Not available' }}" data-reviews="{{ cleaner.review_count if cleaner.source == 'google' else 'Not available' }}">
+                <div>
+                  <h3>{{ cleaner.name }}</h3>
+                  <p class="address">{{ cleaner.address }}</p>
+                  {% if cleaner.phone %}<p class="details">{{ cleaner.phone }}</p>{% endif %}
+                  <div class="badges"><span class="badge">{{ cleaner.provider_label }}</span><span class="badge price">{{ cleaner.price_label }}</span>{% if cleaner.availability_label %}<span class="badge">{{ cleaner.availability_label }}</span>{% endif %}{% if cleaner.verified_label %}<span class="badge verified">✓ {{ cleaner.verified_label }}</span>{% endif %}{% if cleaner.response_label %}<span class="badge">{{ cleaner.response_label }}</span>{% endif %}{% if cleaner.languages_label %}<span class="badge">{{ cleaner.languages_label }}</span>{% endif %}{% if cleaner.same_day %}<span class="badge">Same-day possible</span>{% endif %}</div>
+                  {% if cleaner.rating is not none %}<div class="rating"><strong>★ {{ cleaner.rating }}</strong><span>{{ cleaner.review_count }} {{ 'Google' if cleaner.source == 'google' else 'verified customer' }} reviews</span></div>{% endif %}
+                </div>
+                <div class="actions">
+                  <button class="favorite" type="button" data-favorite-id="{{ cleaner.place_id }}" aria-pressed="false">☆ Save</button>
+                  <label class="compare-toggle"><input class="compare-checkbox" type="checkbox"> Compare</label>
+                  {% if cleaner.website %}<a href="{{ cleaner.website }}" target="_blank" rel="noopener noreferrer">Website</a>{% endif %}
+                  {% if cleaner.source == 'google' %}<a class="maps" href="{{ cleaner.maps_url }}" target="_blank" rel="noopener noreferrer">View on Google Maps</a>{% else %}<a class="maps" href="{{ cleaner.maps_url }}">View profile</a>{% endif %}
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+          <div class="compare-bar" hidden><span><strong class="compare-count">0</strong> selected · choose up to 3</span><div class="compare-actions"><a class="quote-selected" href="/request-quotes" hidden>Request quotes</a><button class="open-comparison" type="button" disabled>Compare companies</button></div></div>
+        {% else %}<p class="empty">No cleaning companies were found. Try a nearby city or a broader service.</p>{% endif %}
+      {% endif %}
+
+      <section class="claim"><div><h2>Own a cleaning business?</h2><p>Create your workspace now. Claiming and enhanced directory profiles are coming next.</p></div><a class="button" href="/register">Join the platform</a></section>
+    </main>
+    <footer>Google Maps ratings are supplied by Google Maps and are not a Get Cleaning Quote score. Businesses have not necessarily been verified by Get Cleaning Quote.</footer>
+  </div>
+  <dialog id="comparison-dialog">
+    <div class="compare-dialog">
+      <header><h2>Compare cleaning companies</h2><form method="dialog"><button class="close-dialog" type="submit">Close</button></form></header>
+      <div class="compare-table-wrap"><table class="compare-table"><thead id="compare-head"></thead><tbody id="compare-body"></tbody></table></div>
+    </div>
+  </dialog>
+  <script>
+    const compareBoxes = Array.from(document.querySelectorAll('.compare-checkbox'));
+    const compareBar = document.querySelector('.compare-bar');
+    const compareCount = document.querySelector('.compare-count');
+    const compareButton = document.querySelector('.open-comparison');
+    const quoteButton = document.querySelector('.quote-selected');
+    const compareDialog = document.querySelector('#comparison-dialog');
+    const favoriteKey = 'gcq-favorite-cleaners';
+    const favorites = new Set(JSON.parse(localStorage.getItem(favoriteKey) || '[]'));
+    document.querySelectorAll('[data-favorite-id]').forEach(button => {
+      const refresh = () => { const saved = favorites.has(button.dataset.favoriteId); button.setAttribute('aria-pressed', String(saved)); button.textContent = saved ? '★ Saved' : '☆ Save'; };
+      refresh();
+      button.addEventListener('click', () => { favorites.has(button.dataset.favoriteId) ? favorites.delete(button.dataset.favoriteId) : favorites.add(button.dataset.favoriteId); localStorage.setItem(favoriteKey, JSON.stringify([...favorites])); refresh(); });
+    });
+    const saveSearchButton = document.querySelector('.save-search');
+    if (saveSearchButton) saveSearchButton.addEventListener('click', () => { localStorage.setItem('gcq-saved-search', window.location.search); saveSearchButton.textContent = 'Search saved'; });
+
+    function selectedCards() {
+      return compareBoxes.filter(box => box.checked).map(box => box.closest('.card'));
+    }
+
+    compareBoxes.forEach(box => box.addEventListener('change', () => {
+      const selected = selectedCards();
+      if (selected.length > 3) {
+        box.checked = false;
+        return;
+      }
+      compareBar.hidden = selected.length === 0;
+      compareCount.textContent = selected.length;
+      compareButton.disabled = selected.length < 2;
+      const registeredIds = selected.map(card => card.dataset.businessId).filter(Boolean);
+      quoteButton.hidden = registeredIds.length === 0;
+      quoteButton.textContent = `Request quote${registeredIds.length === 1 ? '' : 's'} from ${registeredIds.length}`;
+      const quoteParameters = new URLSearchParams();
+      registeredIds.forEach(id => quoteParameters.append('business', id));
+      quoteButton.href = `/request-quotes?${quoteParameters.toString()}`;
+    }));
+
+    if (compareButton) compareButton.addEventListener('click', () => {
+      const cards = selectedCards();
+      const head = document.querySelector('#compare-head');
+      const body = document.querySelector('#compare-body');
+      head.replaceChildren();
+      body.replaceChildren();
+
+      const headerRow = document.createElement('tr');
+      headerRow.appendChild(document.createElement('th'));
+      cards.forEach(card => {
+        const th = document.createElement('th');
+        th.textContent = card.dataset.name;
+        headerRow.appendChild(th);
+      });
+      head.appendChild(headerRow);
+
+      [['Type', 'provider'], ['Price', 'price'], ['Location', 'address'], ['Google rating', 'rating'], ['Google reviews', 'reviews']].forEach(([label, key]) => {
+        const row = document.createElement('tr');
+        const labelCell = document.createElement('th');
+        labelCell.textContent = label;
+        row.appendChild(labelCell);
+        cards.forEach(card => {
+          const cell = document.createElement('td');
+          cell.textContent = card.dataset[key];
+          row.appendChild(cell);
+        });
+        body.appendChild(row);
+      });
+      compareDialog.showModal();
+    });
+
+    document.querySelector('[data-search-form]').addEventListener('submit', event => {
+      const button = event.currentTarget.querySelector('.search-button');
+      const status = event.currentTarget.querySelector('.search-status');
+      button.disabled = true;
+      button.classList.add('is-loading');
+      button.querySelector('.search-button-text').textContent = 'Finding cleaners…';
+      status.textContent = 'Searching for local cleaning companies.';
+    });
+  </script>
+</body>
+</html>

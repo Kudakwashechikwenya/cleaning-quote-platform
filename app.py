@@ -7,6 +7,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request as UrlRequest, urlopen
 from pathlib import Path
 
@@ -54,6 +55,38 @@ limiter = Limiter(
 
 ALLOWED_PROPERTY_TYPES = {"home", "apartment", "office", "airbnb"}
 ALLOWED_FREQUENCIES = {"one-off", "weekly", "biweekly", "monthly"}
+DIRECTORY_SERVICES = {
+    "home": "house cleaning",
+    "apartment": "apartment cleaning",
+    "office": "office cleaning",
+    "airbnb": "Airbnb cleaning",
+    "move-out": "move-out cleaning",
+}
+PROFILE_SERVICE_OPTIONS = {
+    "home": "Home cleaning",
+    "apartment": "Apartment cleaning",
+    "office": "Office cleaning",
+    "airbnb": "Airbnb turnovers",
+    "move-out": "Move-in / move-out",
+    "deep-cleaning": "Deep cleaning",
+}
+PROFILE_AVAILABILITY_OPTIONS = {
+    "accepting": "Accepting new customers",
+    "limited": "Limited availability",
+    "waitlist": "Waitlist only",
+    "unavailable": "Not accepting new customers",
+}
+PROVIDER_TYPE_OPTIONS = {
+    "independent": "Independent cleaner",
+    "company": "Cleaning company",
+}
+MARKETPLACE_OPTIONS = {
+    "facebook": "Facebook Marketplace",
+    "nextdoor": "Nextdoor",
+    "taskrabbit": "TaskRabbit",
+    "thumbtack": "Thumbtack",
+    "craigslist": "Craigslist",
+}
 EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 MAX_PROPOSAL_LENGTH = 10_000
 DEFAULT_PRICING = {
@@ -68,7 +101,7 @@ DEFAULT_PRICING = {
     "monthly_discount": 4,
 }
 PUBLIC_SITE_URL = "https://getcleaningquote.co"
-INDEXABLE_ENDPOINTS = {"home", "privacy", "terms", "business_quote_page"}
+INDEXABLE_ENDPOINTS = {"home", "privacy", "terms", "business_quote_page", "cleaner_directory"}
 
 
 def slugify(value: str) -> str:
@@ -144,6 +177,61 @@ def send_email(to_address: str, subject: str, body: str, reply_to: str | None = 
         return False
 
 
+def search_cleaners(location: str, service: str) -> tuple[list[dict], str | None]:
+    api_key = os.getenv("GOOGLE_PLACES_API_KEY", "").strip()
+    if not api_key:
+        return [], "Directory search is not configured yet."
+    service_name = DIRECTORY_SERVICES.get(service, DIRECTORY_SERVICES["home"])
+    payload = json.dumps(
+        {"textQuery": f"{service_name} services in {location}", "pageSize": 10}
+    ).encode("utf-8")
+    places_request = UrlRequest(
+        "https://places.googleapis.com/v1/places:searchText",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": api_key,
+            "X-Goog-FieldMask": (
+                "places.id,places.displayName,places.formattedAddress,places.rating,"
+                "places.userRatingCount,places.googleMapsUri,places.websiteUri,"
+                "places.nationalPhoneNumber"
+            ),
+            "User-Agent": "GetCleaningQuote/1.0 (+https://getcleaningquote.co)",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(places_request, timeout=12) as response:
+            places = json.loads(response.read().decode("utf-8")).get("places", [])
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError):
+        app.logger.exception("Google Places directory search failed")
+        return [], "Cleaner search is temporarily unavailable. Please try again."
+    results = []
+    for place in places:
+        name = place.get("displayName", {}).get("text", "").strip()
+        maps_url = place.get("googleMapsUri", "").strip()
+        if not name or not maps_url:
+            continue
+        results.append(
+            {
+                "place_id": place.get("id", ""),
+                "name": name,
+                "address": place.get("formattedAddress", ""),
+                "rating": place.get("rating"),
+                "review_count": place.get("userRatingCount", 0),
+                "maps_url": maps_url,
+                "website": place.get("websiteUri", ""),
+                "phone": place.get("nationalPhoneNumber", ""),
+                "source": "google",
+                "business_id": None,
+                "provider_label": "Google business listing",
+                "price_label": "Pricing not provided",
+                "price_value": None,
+            }
+        )
+    return results, None
+
+
 def database_query(query: str, parameters: tuple = ()) -> tuple[str, tuple]:
     if app.config["DATABASE_URL"]:
         return query.replace("?", "%s"), parameters
@@ -168,6 +256,8 @@ class QuoteRequest:
     created_at: str = ""
     confirmation_token: str = ""
     consent_at: str | None = None
+    preferred_date: str | None = None
+    proposal_sent_at: str | None = None
 
 
 @dataclass
@@ -179,6 +269,17 @@ class Business:
     slug: str | None = None
     pricing_config: str = "{}"
     email_verified: bool = True
+    profile_config: str = "{}"
+
+
+@dataclass
+class Feedback:
+    id: int
+    name: str
+    email: str
+    rating: int
+    message: str
+    created_at: str
 
 
 def business_pricing(business: Business) -> dict[str, int]:
@@ -192,6 +293,48 @@ def business_pricing(business: Business) -> dict[str, int]:
         if isinstance(value, int):
             pricing[key] = value
     return pricing
+
+
+def business_profile(business: Business) -> dict:
+    profile = {
+        "provider_type": "company",
+        "description": "",
+        "services": ["home", "apartment", "office", "airbnb"],
+        "service_areas": "",
+        "availability": "accepting",
+        "years_experience": None,
+        "hourly_rate": None,
+        "public_phone": "",
+        "website_url": "",
+        "marketplace_links": {},
+        "photo_urls": [],
+        "languages": [],
+        "same_day": False,
+    }
+    try:
+        saved_profile = json.loads(business.profile_config or "{}")
+    except (TypeError, json.JSONDecodeError):
+        saved_profile = {}
+    if isinstance(saved_profile, dict):
+        profile.update(saved_profile)
+    profile["services"] = [service for service in profile.get("services", []) if service in PROFILE_SERVICE_OPTIONS]
+    profile["photo_urls"] = [url for url in profile.get("photo_urls", []) if isinstance(url, str)][:3]
+    profile["languages"] = [item.strip() for item in profile.get("languages", []) if isinstance(item, str) and item.strip()][:10]
+    profile["same_day"] = bool(profile.get("same_day", False))
+    links = profile.get("marketplace_links", {})
+    profile["marketplace_links"] = {
+        source: url for source, url in links.items()
+        if source in MARKETPLACE_OPTIONS and isinstance(url, str) and valid_public_url(url)
+    } if isinstance(links, dict) else {}
+    return profile
+
+
+def valid_public_url(value: str, *, https_only: bool = False) -> bool:
+    if not value:
+        return True
+    parsed = urlparse(value)
+    allowed_schemes = {"https"} if https_only else {"http", "https"}
+    return parsed.scheme in allowed_schemes and bool(parsed.netloc) and len(value) <= 500
 
 
 def format_timestamp(value: str) -> str:
@@ -229,13 +372,15 @@ def init_db() -> None:
                     password_hash TEXT NOT NULL,
                     slug TEXT UNIQUE,
                     pricing_config TEXT NOT NULL DEFAULT '{}',
-                    email_verified BOOLEAN NOT NULL DEFAULT TRUE
+                    email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+                    profile_config TEXT NOT NULL DEFAULT '{}'
                 )
                 """
             )
             connection.execute("ALTER TABLE businesses ADD COLUMN IF NOT EXISTS slug TEXT")
             connection.execute("ALTER TABLE businesses ADD COLUMN IF NOT EXISTS pricing_config TEXT NOT NULL DEFAULT '{}'")
             connection.execute("ALTER TABLE businesses ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE")
+            connection.execute("ALTER TABLE businesses ADD COLUMN IF NOT EXISTS profile_config TEXT NOT NULL DEFAULT '{}'")
             businesses_without_slugs = connection.execute("SELECT id, name FROM businesses WHERE slug IS NULL").fetchall()
             for business in businesses_without_slugs:
                 connection.execute(
@@ -243,6 +388,18 @@ def init_db() -> None:
                     (f"{slugify(business['name'])}-{business['id']}", business["id"]),
                 )
             connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS businesses_slug_idx ON businesses (slug)")
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS feedback (
+                    id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    rating INTEGER NOT NULL,
+                    message TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS quote_requests (
@@ -261,15 +418,19 @@ def init_db() -> None:
                     proposal TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     confirmation_token TEXT UNIQUE
-                    ,consent_at TEXT
+                    ,consent_at TEXT, preferred_date TEXT, proposal_sent_at TEXT
                 )
                 """
             )
             connection.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS confirmation_token TEXT")
             connection.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS consent_at TEXT")
+            connection.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS preferred_date TEXT")
+            connection.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS proposal_sent_at TEXT")
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS quote_requests_confirmation_token_idx ON quote_requests (confirmation_token)"
             )
+            connection.execute("""CREATE TABLE IF NOT EXISTS reviews (id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, quote_request_id INTEGER NOT NULL UNIQUE REFERENCES quote_requests(id), business_id INTEGER NOT NULL REFERENCES businesses(id), rating INTEGER NOT NULL, comment TEXT NOT NULL, created_at TEXT NOT NULL)""")
+            connection.execute("""CREATE TABLE IF NOT EXISTS profile_reports (id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, business_id INTEGER NOT NULL REFERENCES businesses(id), reason TEXT NOT NULL, details TEXT NOT NULL, reporter_email TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL)""")
             return
         connection.execute(
             """
@@ -289,7 +450,7 @@ def init_db() -> None:
                 proposal TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 confirmation_token TEXT UNIQUE
-                ,consent_at TEXT
+            ,consent_at TEXT, preferred_date TEXT, proposal_sent_at TEXT
             )
             """
         )
@@ -302,7 +463,8 @@ def init_db() -> None:
                 password_hash TEXT NOT NULL,
                 slug TEXT UNIQUE,
                 pricing_config TEXT NOT NULL DEFAULT '{}',
-                email_verified INTEGER NOT NULL DEFAULT 1
+                email_verified INTEGER NOT NULL DEFAULT 1,
+                profile_config TEXT NOT NULL DEFAULT '{}'
             )
             """
         )
@@ -313,6 +475,10 @@ def init_db() -> None:
             connection.execute("ALTER TABLE quote_requests ADD COLUMN confirmation_token TEXT")
         if "consent_at" not in columns:
             connection.execute("ALTER TABLE quote_requests ADD COLUMN consent_at TEXT")
+        if "preferred_date" not in columns:
+            connection.execute("ALTER TABLE quote_requests ADD COLUMN preferred_date TEXT")
+        if "proposal_sent_at" not in columns:
+            connection.execute("ALTER TABLE quote_requests ADD COLUMN proposal_sent_at TEXT")
         connection.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS quote_requests_confirmation_token_idx ON quote_requests (confirmation_token)"
         )
@@ -323,6 +489,8 @@ def init_db() -> None:
             connection.execute("ALTER TABLE businesses ADD COLUMN pricing_config TEXT NOT NULL DEFAULT '{}'")
         if "email_verified" not in business_columns:
             connection.execute("ALTER TABLE businesses ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1")
+        if "profile_config" not in business_columns:
+            connection.execute("ALTER TABLE businesses ADD COLUMN profile_config TEXT NOT NULL DEFAULT '{}'")
         businesses_without_slugs = connection.execute("SELECT id, name FROM businesses WHERE slug IS NULL").fetchall()
         for business in businesses_without_slugs:
             connection.execute(
@@ -330,6 +498,20 @@ def init_db() -> None:
                 (f"{slugify(business['name'])}-{business['id']}", business["id"]),
             )
         connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS businesses_slug_idx ON businesses (slug)")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL,
+                rating INTEGER NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute("""CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, quote_request_id INTEGER NOT NULL UNIQUE, business_id INTEGER NOT NULL, rating INTEGER NOT NULL, comment TEXT NOT NULL, created_at TEXT NOT NULL)""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS profile_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, business_id INTEGER NOT NULL, reason TEXT NOT NULL, details TEXT NOT NULL, reporter_email TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL)""")
 
 
 def get_default_business_id() -> int:
@@ -415,6 +597,112 @@ def get_business_quote_requests(business_id: int) -> list[QuoteRequest]:
     return [row_to_request(row) for row in rows]
 
 
+def get_directory_profiles(
+    location: str,
+    service: str,
+    provider_type: str,
+    max_price: int | None,
+    availability: str = "all",
+    language: str = "",
+    same_day: bool = False,
+) -> list[dict]:
+    with get_connection() as connection:
+        rows = connection.execute(*database_query("SELECT * FROM businesses ORDER BY id DESC")).fetchall()
+    location_key = location.lower().split(",", 1)[0].strip()
+    results = []
+    for row in rows:
+        business = Business(**dict(row))
+        profile = business_profile(business)
+        if not profile["service_areas"] or location_key not in profile["service_areas"].lower():
+            continue
+        if service not in profile["services"]:
+            continue
+        if provider_type in PROVIDER_TYPE_OPTIONS and profile["provider_type"] != provider_type:
+            continue
+        if availability in PROFILE_AVAILABILITY_OPTIONS and profile["availability"] != availability:
+            continue
+        if language and language.lower() not in {item.lower() for item in profile["languages"]}:
+            continue
+        if same_day and not profile["same_day"]:
+            continue
+        if profile["provider_type"] == "independent":
+            price = profile.get("hourly_rate")
+            price_label = f"From ${price}/hour" if price else "Contact for pricing"
+        else:
+            price = business_pricing(business).get(service)
+            price_label = f"Starting at ${price}" if price else "Contact for pricing"
+        if max_price is not None and (price is None or price > max_price):
+            continue
+        review_summary = business_review_summary(business.id)
+        results.append(
+            {
+                "place_id": f"profile-{business.id}",
+                "name": business.name,
+                "address": profile["service_areas"],
+                "rating": review_summary["average"],
+                "review_count": review_summary["count"],
+                "maps_url": url_for("business_quote_page", slug=business.slug),
+                "website": profile["website_url"],
+                "phone": profile["public_phone"],
+                "source": "platform",
+                "business_id": business.id,
+                "provider_label": PROVIDER_TYPE_OPTIONS.get(profile["provider_type"], "Cleaning provider"),
+                "price_label": price_label,
+                "price_value": price,
+                "availability_label": PROFILE_AVAILABILITY_OPTIONS.get(profile["availability"], "Contact for availability"),
+                "verified_label": "Email verified" if business.email_verified else "",
+                "response_label": business_response_label(business.id),
+                "languages_label": ", ".join(profile["languages"]),
+                "same_day": profile["same_day"],
+            }
+        )
+    return results
+
+
+def business_review_summary(business_id: int) -> dict:
+    with get_connection() as connection:
+        row = connection.execute(*database_query(
+            "SELECT COUNT(*) AS count, AVG(rating) AS average FROM reviews WHERE business_id = ?",
+            (business_id,),
+        )).fetchone()
+    return {"count": int(row["count"] or 0), "average": round(float(row["average"]), 1) if row["average"] else None}
+
+
+def business_response_label(business_id: int) -> str:
+    with get_connection() as connection:
+        rows = connection.execute(*database_query(
+            "SELECT created_at, proposal_sent_at FROM quote_requests WHERE business_id = ? AND proposal_sent_at IS NOT NULL ORDER BY id DESC LIMIT 20",
+            (business_id,),
+        )).fetchall()
+    hours = []
+    for row in rows:
+        try:
+            hours.append((datetime.fromisoformat(row["proposal_sent_at"]) - datetime.fromisoformat(row["created_at"])).total_seconds() / 3600)
+        except (TypeError, ValueError):
+            continue
+    if len(hours) < 3:
+        return "New response-time data"
+    average = sum(hours) / len(hours)
+    if average < 1:
+        return "Usually responds within 1 hour"
+    if average < 24:
+        return f"Usually responds within {max(2, round(average))} hours"
+    return f"Usually responds within {max(1, round(average / 24))} days"
+
+
+def get_feedback() -> list[Feedback]:
+    with get_connection() as connection:
+        rows = connection.execute(*database_query("SELECT * FROM feedback ORDER BY id DESC")).fetchall()
+    return [Feedback(**dict(row)) for row in rows]
+
+
+def is_developer() -> bool:
+    developer_email = os.getenv("DEVELOPER_EMAIL", "").strip().lower()
+    business_id = session.get("business_id")
+    business = get_business(business_id) if business_id else None
+    return bool(developer_email and business and business.email.lower() == developer_email)
+
+
 def get_owned_quote_request(request_id: int) -> QuoteRequest | None:
     quote_request = get_quote_request(request_id)
     if quote_request is None or quote_request.business_id != session.get("business_id"):
@@ -438,7 +726,80 @@ def estimate_price(business: Business, property_type: str, bedrooms: int, bathro
 
 @app.get("/")
 def home():
-    return render_template("landing.html")
+    return render_template("landing.html", feedback_sent=request.args.get("feedback") == "sent")
+
+
+@app.get("/cleaners")
+@limiter.limit("30 per minute")
+def cleaner_directory():
+    location = request.args.get("location", "").strip()
+    service = request.args.get("service", "home").strip()
+    provider_type = request.args.get("provider_type", "all").strip()
+    availability = request.args.get("availability", "all").strip()
+    sort = request.args.get("sort", "relevance").strip()
+    language = request.args.get("language", "").strip()[:80]
+    same_day = request.args.get("same_day") == "yes"
+    max_price_value = request.args.get("max_price", "").strip()
+    if service not in DIRECTORY_SERVICES:
+        service = "home"
+    if provider_type not in {"all", *PROVIDER_TYPE_OPTIONS}:
+        provider_type = "all"
+    if availability not in {"all", *PROFILE_AVAILABILITY_OPTIONS}:
+        availability = "all"
+    if sort not in {"relevance", "price", "rating", "reviews"}:
+        sort = "relevance"
+    results = []
+    error = None
+    notice = None
+    max_price = None
+    searched = bool(location)
+    if max_price_value:
+        try:
+            max_price = int(max_price_value)
+            if not 10 <= max_price <= 5000:
+                raise ValueError
+        except ValueError:
+            error = "Enter a maximum price between $10 and $5,000."
+    if location:
+        if error:
+            pass
+        elif not 2 <= len(location) <= 120:
+            error = "Enter a valid city or ZIP code."
+        else:
+            results = get_directory_profiles(location, service, provider_type, max_price, availability, language, same_day)
+            if provider_type == "all" and max_price is None and availability == "all" and not language and not same_day:
+                google_results, google_error = search_cleaners(location, service)
+                results.extend(google_results)
+                if google_error:
+                    if results:
+                        notice = google_error
+                    else:
+                        error = google_error
+            if sort == "price":
+                results.sort(key=lambda item: (item.get("price_value") is None, item.get("price_value") or 0))
+            elif sort == "rating":
+                results.sort(key=lambda item: item.get("rating") or 0, reverse=True)
+            elif sort == "reviews":
+                results.sort(key=lambda item: item.get("review_count") or 0, reverse=True)
+    return render_template(
+        "cleaners.html",
+        location=location,
+        service=service,
+        services=DIRECTORY_SERVICES,
+        provider_type=provider_type,
+        provider_types=PROVIDER_TYPE_OPTIONS,
+        availability=availability,
+        availability_options=PROFILE_AVAILABILITY_OPTIONS,
+        sort=sort,
+        language=language,
+        same_day=same_day,
+        max_price=max_price_value,
+        results=results,
+        has_google_results=any(result["source"] == "google" for result in results),
+        searched=searched,
+        error=error,
+        notice=notice,
+    )
 
 
 @app.get("/robots.txt")
@@ -448,6 +809,7 @@ def robots_txt():
         "Allow: /\n"
         "Disallow: /dashboard\n"
         "Disallow: /settings\n"
+        "Disallow: /developer/\n"
         "Disallow: /login\n"
         "Disallow: /register\n"
         "Disallow: /forgot-password\n"
@@ -462,7 +824,12 @@ def robots_txt():
 
 @app.get("/sitemap.xml")
 def sitemap_xml():
-    urls = (PUBLIC_SITE_URL, f"{PUBLIC_SITE_URL}/privacy", f"{PUBLIC_SITE_URL}/terms")
+    urls = (
+        PUBLIC_SITE_URL,
+        f"{PUBLIC_SITE_URL}/cleaners",
+        f"{PUBLIC_SITE_URL}/privacy",
+        f"{PUBLIC_SITE_URL}/terms",
+    )
     entries = "".join(f"<url><loc>{url}</loc></url>" for url in urls)
     body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</urlset>'
     return Response(body, mimetype="application/xml")
@@ -491,7 +858,19 @@ def business_quote_page(slug: str):
     business = get_business_by_slug(slug)
     if business is None:
         return "Business not found", 404
-    return render_template("home.html", business_id=business.id, business=business)
+    return render_template(
+        "home.html",
+        business_id=business.id,
+        business=business,
+        profile=business_profile(business),
+        pricing=business_pricing(business),
+        profile_service_options=PROFILE_SERVICE_OPTIONS,
+        availability_options=PROFILE_AVAILABILITY_OPTIONS,
+        provider_type_options=PROVIDER_TYPE_OPTIONS,
+        marketplace_options=MARKETPLACE_OPTIONS,
+        review_summary=business_review_summary(business.id),
+        response_label=business_response_label(business.id),
+    )
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -502,14 +881,15 @@ def register():
     name = request.form.get("name", "").strip()
     email = request.form.get("email", "").strip().lower()
     password = request.form.get("password", "")
-    if not name or len(name) > 120 or not EMAIL_PATTERN.fullmatch(email) or len(email) > 254 or len(password) < 10:
+    provider_type = request.form.get("provider_type", "company")
+    if not name or len(name) > 120 or not EMAIL_PATTERN.fullmatch(email) or len(email) > 254 or len(password) < 10 or provider_type not in PROVIDER_TYPE_OPTIONS:
         return render_template("auth.html", mode="register", error="Enter a valid name, email, and password of at least 10 characters."), 400
     if get_business_by_email(email):
         return render_template("auth.html", mode="register", error="An account with that email already exists."), 400
     with get_connection() as connection:
         cursor = connection.execute(*database_query(
-            "INSERT INTO businesses (name, email, password_hash, slug, email_verified) VALUES (?, ?, ?, ?, ?) RETURNING id",
-            (name, email, generate_password_hash(password), available_business_slug(name), False),
+            "INSERT INTO businesses (name, email, password_hash, slug, email_verified, profile_config) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+            (name, email, generate_password_hash(password), available_business_slug(name), False, json.dumps({"provider_type": provider_type})),
         ))
         business_id = cursor.fetchone()["id"]
     session["business_id"] = business_id
@@ -600,6 +980,48 @@ def logout():
     return redirect(url_for("home"))
 
 
+@app.post("/feedback")
+@limiter.limit("5 per hour")
+def submit_feedback():
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip().lower()
+    message = request.form.get("message", "").strip()
+    if request.form.get("website", "").strip():
+        return redirect(url_for("home", feedback="sent") + "#feedback")
+    try:
+        rating = int(request.form.get("rating", ""))
+    except (TypeError, ValueError):
+        rating = 0
+    if (
+        len(name) > 120
+        or (email and (len(email) > 254 or not EMAIL_PATTERN.fullmatch(email)))
+        or rating not in range(1, 6)
+        or not 10 <= len(message) <= 2000
+    ):
+        return render_template(
+            "landing.html",
+            feedback_error="Please choose a rating and share at least 10 characters. Check your email if you include one.",
+            feedback_form={"name": name, "email": email, "rating": rating, "message": message},
+        ), 400
+    with get_connection() as connection:
+        connection.execute(
+            *database_query(
+                "INSERT INTO feedback (name, email, rating, message, created_at) VALUES (?, ?, ?, ?, ?)",
+                (name, email, rating, message, datetime.now(timezone.utc).isoformat()),
+            )
+        )
+    return redirect(url_for("home", feedback="sent") + "#feedback")
+
+
+@app.get("/developer/feedback")
+def developer_feedback():
+    if not is_developer():
+        return "Not found", 404
+    with get_connection() as connection:
+        reports = connection.execute("SELECT profile_reports.*, businesses.name AS business_name FROM profile_reports JOIN businesses ON businesses.id = profile_reports.business_id ORDER BY profile_reports.id DESC").fetchall()
+    return render_template("feedback_admin.html", feedback_items=get_feedback(), reports=reports)
+
+
 @app.post("/quote-requests")
 @limiter.limit("10 per hour")
 def create_quote_request():
@@ -616,6 +1038,7 @@ def create_quote_request():
     property_type = form.get("property_type", "")
     frequency = form.get("frequency", "")
     notes = form.get("notes", "").strip()
+    preferred_date = form.get("preferred_date", "").strip()
     consent = form.get("consent") == "yes"
     business = get_business(business_id)
     if (
@@ -631,6 +1054,7 @@ def create_quote_request():
         or not 0 <= bedrooms <= 20
         or not 1 <= bathrooms <= 20
         or len(notes) > 2000
+        or (preferred_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", preferred_date))
         or not consent
     ):
         return "Please check the submitted quote details.", 400
@@ -648,6 +1072,7 @@ def create_quote_request():
         created_at=datetime.now(timezone.utc).isoformat(),
         confirmation_token=secrets.token_urlsafe(32),
         consent_at=datetime.now(timezone.utc).isoformat(),
+        preferred_date=preferred_date or None,
     )
     quote_request.estimated_price = estimate_price(
         business,
@@ -661,8 +1086,8 @@ def create_quote_request():
             """
             INSERT INTO quote_requests (
                 business_id, customer_name, email, phone, property_type, bedrooms, bathrooms,
-                frequency, notes, status, estimated_price, proposal, created_at, confirmation_token, consent_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                frequency, notes, status, estimated_price, proposal, created_at, confirmation_token, consent_at, preferred_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
             """,
             (
                 quote_request.business_id,
@@ -680,6 +1105,7 @@ def create_quote_request():
                 quote_request.created_at,
                 quote_request.confirmation_token,
                 quote_request.consent_at,
+                quote_request.preferred_date,
             ),
         ))
         quote_request.id = cursor.fetchone()["id"]
@@ -707,12 +1133,181 @@ def create_quote_request():
     return redirect(url_for("request_received", token=quote_request.confirmation_token))
 
 
+def selected_directory_businesses(raw_ids: list[str]) -> list[Business]:
+    unique_ids = []
+    for raw_id in raw_ids:
+        try:
+            business_id = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        if business_id not in unique_ids:
+            unique_ids.append(business_id)
+    if not 1 <= len(unique_ids) <= 3:
+        return []
+    businesses = [get_business(business_id) for business_id in unique_ids]
+    return [business for business in businesses if business is not None]
+
+
+@app.get("/request-quotes")
+def request_multiple_quotes():
+    businesses = selected_directory_businesses(request.args.getlist("business"))
+    if not businesses:
+        return redirect(url_for("cleaner_directory"))
+    return render_template("request_quotes.html", businesses=businesses, error=None, form={})
+
+
+@app.post("/quote-requests/multiple")
+@limiter.limit("5 per hour")
+def create_multiple_quote_requests():
+    businesses = selected_directory_businesses(request.form.getlist("business_id"))
+    form = request.form
+    try:
+        bedrooms = int(form.get("bedrooms", ""))
+        bathrooms = int(form.get("bathrooms", ""))
+    except (TypeError, ValueError):
+        bedrooms = bathrooms = -1
+    customer_name = form.get("customer_name", "").strip()
+    email = form.get("email", "").strip().lower()
+    phone = form.get("phone", "").strip()
+    property_type = form.get("property_type", "")
+    frequency = form.get("frequency", "")
+    notes = form.get("notes", "").strip()
+    preferred_date = form.get("preferred_date", "").strip()
+    consent = form.get("consent") == "yes"
+    if (
+        not businesses
+        or len(businesses) != len(set(form.getlist("business_id")))
+        or not customer_name
+        or len(customer_name) > 120
+        or not EMAIL_PATTERN.fullmatch(email)
+        or len(email) > 254
+        or not phone
+        or len(phone) > 40
+        or property_type not in ALLOWED_PROPERTY_TYPES
+        or frequency not in ALLOWED_FREQUENCIES
+        or not 0 <= bedrooms <= 20
+        or not 1 <= bathrooms <= 20
+        or len(notes) > 2000
+        or (preferred_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", preferred_date))
+        or not consent
+    ):
+        return render_template(
+            "request_quotes.html",
+            businesses=businesses,
+            error="Please check the submitted quote details.",
+            form=form,
+        ), 400
+
+    created_requests = []
+    created_at = datetime.now(timezone.utc).isoformat()
+    for business in businesses:
+        quote_request = QuoteRequest(
+            id=0,
+            business_id=business.id,
+            customer_name=customer_name,
+            email=email,
+            phone=phone,
+            property_type=property_type,
+            bedrooms=bedrooms,
+            bathrooms=bathrooms,
+            frequency=frequency,
+            notes=notes,
+            created_at=created_at,
+            confirmation_token=secrets.token_urlsafe(32),
+            consent_at=created_at,
+            preferred_date=preferred_date or None,
+        )
+        quote_request.estimated_price = estimate_price(business, property_type, bedrooms, bathrooms, frequency)
+        with get_connection() as connection:
+            cursor = connection.execute(*database_query(
+                """
+                INSERT INTO quote_requests (
+                    business_id, customer_name, email, phone, property_type, bedrooms, bathrooms,
+                    frequency, notes, status, estimated_price, proposal, created_at, confirmation_token, consent_at, preferred_date
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                """,
+                (
+                    business.id, customer_name, email, phone, property_type, bedrooms, bathrooms,
+                    frequency, notes, quote_request.status, quote_request.estimated_price,
+                    quote_request.proposal, created_at, quote_request.confirmation_token, created_at, quote_request.preferred_date,
+                ),
+            ))
+            quote_request.id = cursor.fetchone()["id"]
+        created_requests.append((business, quote_request))
+        send_email(
+            business.email,
+            f"New quote request from {customer_name}",
+            f"{customer_name} included you in a request sent to local cleaning providers.\n\n"
+            f"Property: {property_type}\nBedrooms: {bedrooms}\nBathrooms: {bathrooms}\n"
+            f"Frequency: {frequency}\nStarting estimate: ${quote_request.estimated_price}\n\n"
+            f"Log in to review it: {request.url_root.rstrip('/')}{url_for('dashboard')}",
+            reply_to=email,
+        )
+
+    summary = "\n".join(
+        f"- {business.name}: starting estimate ${quote_request.estimated_price}"
+        for business, quote_request in created_requests
+    )
+    send_email(
+        email,
+        "Your cleaning quote requests were sent",
+        f"Hi {customer_name},\n\nYour request was sent to {len(created_requests)} cleaning providers:\n\n"
+        f"{summary}\n\nThese are starting estimates, not final or binding prices. Each provider can follow up separately.",
+    )
+    return render_template("multi_request_received.html", customer_name=customer_name, requests=created_requests)
+
+
 @app.get("/request-received/<token>")
 def request_received(token: str):
     quote_request = get_quote_request_by_token(token)
     if quote_request is None:
         return "Quote request not found", 404
-    return render_template("received.html", quote_request=quote_request)
+    with get_connection() as connection:
+        review = connection.execute(*database_query("SELECT id FROM reviews WHERE quote_request_id = ?", (quote_request.id,))).fetchone()
+    return render_template("received.html", quote_request=quote_request, review_submitted=bool(review))
+
+
+@app.route("/request-received/<token>/review", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
+def review_cleaner(token: str):
+    quote_request = get_quote_request_by_token(token)
+    if quote_request is None or quote_request.status != "accepted":
+        return "Review unavailable", 404
+    with get_connection() as connection:
+        existing = connection.execute(*database_query("SELECT id FROM reviews WHERE quote_request_id = ?", (quote_request.id,))).fetchone()
+    if existing:
+        return redirect(url_for("request_received", token=token))
+    business = get_business(quote_request.business_id)
+    if request.method == "GET":
+        return render_template("review.html", business=business, token=token, error=None)
+    try:
+        rating = int(request.form.get("rating", ""))
+    except ValueError:
+        rating = 0
+    comment = request.form.get("comment", "").strip()
+    if rating not in range(1, 6) or not 10 <= len(comment) <= 1500:
+        return render_template("review.html", business=business, token=token, error="Choose a rating and write at least 10 characters."), 400
+    with get_connection() as connection:
+        connection.execute(*database_query("INSERT INTO reviews (quote_request_id, business_id, rating, comment, created_at) VALUES (?, ?, ?, ?, ?)", (quote_request.id, quote_request.business_id, rating, comment, datetime.now(timezone.utc).isoformat())))
+    return redirect(url_for("request_received", token=token))
+
+
+@app.route("/q/<slug>/report", methods=["GET", "POST"])
+@limiter.limit("5 per hour")
+def report_profile(slug: str):
+    business = get_business_by_slug(slug)
+    if business is None:
+        return "Business not found", 404
+    if request.method == "GET":
+        return render_template("report.html", business=business)
+    reason = request.form.get("reason", "").strip()
+    details = request.form.get("details", "").strip()
+    reporter_email = request.form.get("reporter_email", "").strip().lower()
+    if reason not in {"incorrect", "fraud", "safety", "spam", "other"} or not 10 <= len(details) <= 1500 or (reporter_email and not EMAIL_PATTERN.fullmatch(reporter_email)):
+        return "Please check the report details.", 400
+    with get_connection() as connection:
+        connection.execute(*database_query("INSERT INTO profile_reports (business_id, reason, details, reporter_email, status, created_at) VALUES (?, ?, ?, ?, 'new', ?)", (business.id, reason, details, reporter_email, datetime.now(timezone.utc).isoformat())))
+    return redirect(url_for("business_quote_page", slug=slug, reported="1") + "#safety")
 
 
 @app.post("/request-received/<token>/accept")
@@ -747,6 +1342,7 @@ def dashboard():
         "dashboard.html",
         requests=get_business_quote_requests(business_id),
         business=business,
+        developer=is_developer(),
         notice=request.args.get("notice"),
         error=request.args.get("error"),
     )
@@ -767,6 +1363,11 @@ def settings():
             "settings.html",
             business=business,
             pricing=business_pricing(business),
+            profile=business_profile(business),
+            profile_service_options=PROFILE_SERVICE_OPTIONS,
+            availability_options=PROFILE_AVAILABILITY_OPTIONS,
+            provider_type_options=PROVIDER_TYPE_OPTIONS,
+            marketplace_options=MARKETPLACE_OPTIONS,
             updated=request.args.get("updated") == "1",
         )
 
@@ -774,6 +1375,64 @@ def settings():
     email = request.form.get("email", "").strip().lower()
     current_password = request.form.get("current_password", "")
     new_password = request.form.get("new_password", "")
+    profile = business_profile(business)
+    profile_error = False
+    if request.form.get("profile_fields_present") == "yes":
+        description = request.form.get("description", "").strip()
+        provider_type = request.form.get("provider_type", "company")
+        services = request.form.getlist("services")
+        service_areas = request.form.get("service_areas", "").strip()
+        availability = request.form.get("availability", "accepting")
+        languages = [item.strip() for item in request.form.get("languages", "").split(",") if item.strip()]
+        same_day = request.form.get("same_day") == "yes"
+        public_phone = request.form.get("public_phone", "").strip()
+        website_url = request.form.get("website_url", "").strip()
+        marketplace_links = {
+            source: request.form.get(f"marketplace_{source}", "").strip()
+            for source in MARKETPLACE_OPTIONS
+            if request.form.get(f"marketplace_{source}", "").strip()
+        }
+        photo_urls = [line.strip() for line in request.form.get("photo_urls", "").splitlines() if line.strip()]
+        years_value = request.form.get("years_experience", "").strip()
+        hourly_rate_value = request.form.get("hourly_rate", "").strip()
+        try:
+            years_experience = int(years_value) if years_value else None
+            hourly_rate = int(hourly_rate_value) if hourly_rate_value else None
+        except ValueError:
+            years_experience = -1
+            hourly_rate = -1
+        profile = {
+            "provider_type": provider_type,
+            "description": description,
+            "services": services,
+            "service_areas": service_areas,
+            "availability": availability,
+            "languages": languages,
+            "same_day": same_day,
+            "years_experience": years_experience,
+            "hourly_rate": hourly_rate,
+            "public_phone": public_phone,
+            "website_url": website_url,
+            "marketplace_links": marketplace_links,
+            "photo_urls": photo_urls,
+        }
+        profile_error = (
+            len(description) > 1200
+            or provider_type not in PROVIDER_TYPE_OPTIONS
+            or not services
+            or any(service not in PROFILE_SERVICE_OPTIONS for service in services)
+            or len(service_areas) > 500
+            or availability not in PROFILE_AVAILABILITY_OPTIONS
+            or len(languages) > 10
+            or any(len(item) > 40 for item in languages)
+            or years_experience is not None and not 0 <= years_experience <= 100
+            or hourly_rate is not None and not 10 <= hourly_rate <= 500
+            or len(public_phone) > 40
+            or not valid_public_url(website_url)
+            or any(not valid_public_url(url) for url in marketplace_links.values())
+            or len(photo_urls) > 3
+            or any(not valid_public_url(url, https_only=True) for url in photo_urls)
+        )
     pricing_fields = {
         "home": (50, 1000),
         "apartment": (50, 1000),
@@ -805,6 +1464,8 @@ def settings():
         error = "A new password must be at least 10 characters."
     elif pricing is None:
         error = "Enter valid prices and discounts within the displayed ranges."
+    elif profile_error:
+        error = "Check the public profile fields. Select a service and use complete HTTPS photo links."
     else:
         existing_business = get_business_by_email(email)
         if existing_business and existing_business.id != business.id:
@@ -814,6 +1475,11 @@ def settings():
             "settings.html",
             business=business,
             pricing=pricing or business_pricing(business),
+            profile=profile,
+            profile_service_options=PROFILE_SERVICE_OPTIONS,
+            availability_options=PROFILE_AVAILABILITY_OPTIONS,
+            provider_type_options=PROVIDER_TYPE_OPTIONS,
+            marketplace_options=MARKETPLACE_OPTIONS,
             error=error,
             form_name=name,
             form_email=email,
@@ -824,8 +1490,8 @@ def settings():
     with get_connection() as connection:
         connection.execute(
             *database_query(
-                "UPDATE businesses SET name = ?, email = ?, password_hash = ?, pricing_config = ?, email_verified = ? WHERE id = ?",
-                (name, email, password_hash, json.dumps(pricing), email_verified, business.id),
+                "UPDATE businesses SET name = ?, email = ?, password_hash = ?, pricing_config = ?, email_verified = ?, profile_config = ? WHERE id = ?",
+                (name, email, password_hash, json.dumps(pricing), email_verified, json.dumps(profile), business.id),
             )
         )
     if not email_verified:
@@ -847,9 +1513,16 @@ def delete_account():
             "settings.html",
             business=business,
             pricing=business_pricing(business),
+            profile=business_profile(business),
+            profile_service_options=PROFILE_SERVICE_OPTIONS,
+            availability_options=PROFILE_AVAILABILITY_OPTIONS,
+            provider_type_options=PROVIDER_TYPE_OPTIONS,
+            marketplace_options=MARKETPLACE_OPTIONS,
             delete_error="Enter your current password and type DELETE exactly.",
         ), 400
     with get_connection() as connection:
+        connection.execute(*database_query("DELETE FROM reviews WHERE business_id = ?", (business.id,)))
+        connection.execute(*database_query("DELETE FROM profile_reports WHERE business_id = ?", (business.id,)))
         connection.execute(*database_query("DELETE FROM quote_requests WHERE business_id = ?", (business.id,)))
         connection.execute(*database_query("DELETE FROM businesses WHERE id = ?", (business.id,)))
     session.clear()
@@ -923,7 +1596,7 @@ def send_proposal(request_id: int):
         return redirect(url_for("dashboard", error="Email could not be delivered. Check the email configuration and try again."))
     with get_connection() as connection:
         connection.execute(
-            *database_query("UPDATE quote_requests SET proposal = ?, status = ? WHERE id = ?", (proposal, "sent", request_id))
+            *database_query("UPDATE quote_requests SET proposal = ?, status = ?, proposal_sent_at = ? WHERE id = ?", (proposal, "sent", datetime.now(timezone.utc).isoformat(), request_id))
         )
     return redirect(url_for("dashboard", notice="Proposal emailed to the customer."))
 
@@ -946,7 +1619,7 @@ def add_security_headers(response):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' https://images.unsplash.com data:; "
+        "default-src 'self'; img-src 'self' https: data:; "
         "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     )

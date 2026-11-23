@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ business.name }} dashboard</title>
   <style>
@@ -37,6 +38,7 @@
         <h1>Quote requests</h1>
       </div>
       <div class="header-actions">
+        {% if developer %}<a href="/developer/feedback">Visitor feedback</a>{% endif %}
         <a href="/q/{{ business.slug }}">View customer page</a>
         <a href="/settings">Settings</a>
         <form action="/logout" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="logout" type="submit">Log out</button></form>
@@ -52,7 +54,7 @@
           <div>
             <span class="badge">{{ item.status }}</span>
             <h2>{{ item.customer_name }}</h2>
-            <div class="meta">{{ item.email }}<br>{{ item.phone }}<br>{{ item.property_type|title }} · {{ item.bedrooms }} bedrooms · {{ item.bathrooms }} bathrooms<br>{{ item.frequency|title }} · received {{ item.created_at|friendly_time }}</div>
+            <div class="meta">{{ item.email }}<br>{{ item.phone }}<br>{{ item.property_type|title }} · {{ item.bedrooms }} bedrooms · {{ item.bathrooms }} bathrooms<br>{{ item.frequency|title }} · received {{ item.created_at|friendly_time }}{% if item.preferred_date %}<br><strong>Preferred date: {{ item.preferred_date }}</strong>{% endif %}</div>
             <p><strong>Estimate: ${{ item.estimated_price }}</strong></p>
             <p>{{ item.notes or 'No extra notes.' }}</p>
           </div>
