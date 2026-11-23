@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from urllib.request import Request as UrlRequest, urlopen
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, g, jsonify, make_response, redirect, render_template, request, session, url_for
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect, CSRFError
@@ -88,6 +88,41 @@ MARKETPLACE_OPTIONS = {
     "craigslist": "Craigslist",
 }
 EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+SUPPORTED_LANGUAGES = {"en", "es"}
+
+
+def language_text(language: str, english: str, spanish: str) -> str:
+    return spanish if language == "es" else english
+
+
+@app.before_request
+def select_interface_language():
+    chosen = session.get("language") or request.cookies.get("gcq_language", "")
+    if chosen not in SUPPORTED_LANGUAGES:
+        chosen = "es" if request.accept_languages.best_match(["es", "en"]) == "es" else "en"
+    g.language = chosen
+
+
+@app.context_processor
+def language_context():
+    return {
+        "ui_language": getattr(g, "language", "en"),
+        "tr": lambda english, spanish: spanish if getattr(g, "language", "en") == "es" else english,
+    }
+
+
+@app.get("/language/<code>")
+def change_language(code: str):
+    if code not in SUPPORTED_LANGUAGES:
+        return "Language not supported", 404
+    session["language"] = code
+    destination = request.args.get("next", "/")
+    parsed = urlparse(destination)
+    if parsed.scheme or parsed.netloc or not destination.startswith("/"):
+        destination = "/"
+    response = make_response(redirect(destination))
+    response.set_cookie("gcq_language", code, max_age=60 * 60 * 24 * 365, secure=app.config["SESSION_COOKIE_SECURE"], httponly=True, samesite="Lax")
+    return response
 MAX_PROPOSAL_LENGTH = 10_000
 DEFAULT_PRICING = {
     "home": 110,
@@ -258,6 +293,7 @@ class QuoteRequest:
     consent_at: str | None = None
     preferred_date: str | None = None
     proposal_sent_at: str | None = None
+    customer_language: str = "en"
 
 
 @dataclass
@@ -310,6 +346,7 @@ def business_profile(business: Business) -> dict:
         "photo_urls": [],
         "languages": [],
         "same_day": False,
+        "interface_language": "en",
     }
     try:
         saved_profile = json.loads(business.profile_config or "{}")
@@ -418,7 +455,7 @@ def init_db() -> None:
                     proposal TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     confirmation_token TEXT UNIQUE
-                    ,consent_at TEXT, preferred_date TEXT, proposal_sent_at TEXT
+                    ,consent_at TEXT, preferred_date TEXT, proposal_sent_at TEXT, customer_language TEXT NOT NULL DEFAULT 'en'
                 )
                 """
             )
@@ -426,6 +463,7 @@ def init_db() -> None:
             connection.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS consent_at TEXT")
             connection.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS preferred_date TEXT")
             connection.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS proposal_sent_at TEXT")
+            connection.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS customer_language TEXT NOT NULL DEFAULT 'en'")
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS quote_requests_confirmation_token_idx ON quote_requests (confirmation_token)"
             )
@@ -450,7 +488,7 @@ def init_db() -> None:
                 proposal TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 confirmation_token TEXT UNIQUE
-            ,consent_at TEXT, preferred_date TEXT, proposal_sent_at TEXT
+            ,consent_at TEXT, preferred_date TEXT, proposal_sent_at TEXT, customer_language TEXT NOT NULL DEFAULT 'en'
             )
             """
         )
@@ -479,6 +517,8 @@ def init_db() -> None:
             connection.execute("ALTER TABLE quote_requests ADD COLUMN preferred_date TEXT")
         if "proposal_sent_at" not in columns:
             connection.execute("ALTER TABLE quote_requests ADD COLUMN proposal_sent_at TEXT")
+        if "customer_language" not in columns:
+            connection.execute("ALTER TABLE quote_requests ADD COLUMN customer_language TEXT NOT NULL DEFAULT 'en'")
         connection.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS quote_requests_confirmation_token_idx ON quote_requests (confirmation_token)"
         )
@@ -882,17 +922,19 @@ def register():
     email = request.form.get("email", "").strip().lower()
     password = request.form.get("password", "")
     provider_type = request.form.get("provider_type", "company")
-    if not name or len(name) > 120 or not EMAIL_PATTERN.fullmatch(email) or len(email) > 254 or len(password) < 10 or provider_type not in PROVIDER_TYPE_OPTIONS:
+    preferred_language = request.form.get("preferred_language", getattr(g, "language", "en"))
+    if not name or len(name) > 120 or not EMAIL_PATTERN.fullmatch(email) or len(email) > 254 or len(password) < 10 or provider_type not in PROVIDER_TYPE_OPTIONS or preferred_language not in SUPPORTED_LANGUAGES:
         return render_template("auth.html", mode="register", error="Enter a valid name, email, and password of at least 10 characters."), 400
     if get_business_by_email(email):
         return render_template("auth.html", mode="register", error="An account with that email already exists."), 400
     with get_connection() as connection:
         cursor = connection.execute(*database_query(
             "INSERT INTO businesses (name, email, password_hash, slug, email_verified, profile_config) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-            (name, email, generate_password_hash(password), available_business_slug(name), False, json.dumps({"provider_type": provider_type})),
+            (name, email, generate_password_hash(password), available_business_slug(name), False, json.dumps({"provider_type": provider_type, "interface_language": preferred_language})),
         ))
         business_id = cursor.fetchone()["id"]
     session["business_id"] = business_id
+    session["language"] = preferred_language
     business = get_business(business_id)
     delivered = send_verification_email(business)
     notice = "Account created. Check your email to verify your address." if delivered else "Account created. Use Settings to resend your verification email."
@@ -909,6 +951,8 @@ def login():
     if not business or not check_password_hash(business.password_hash, request.form.get("password", "")):
         return render_template("auth.html", mode="login", error="Email or password is incorrect."), 401
     session["business_id"] = business.id
+    saved_language = business_profile(business).get("interface_language", "en")
+    session["language"] = saved_language if saved_language in SUPPORTED_LANGUAGES else "en"
     return redirect(url_for("dashboard"))
 
 
@@ -1073,6 +1117,7 @@ def create_quote_request():
         confirmation_token=secrets.token_urlsafe(32),
         consent_at=datetime.now(timezone.utc).isoformat(),
         preferred_date=preferred_date or None,
+        customer_language=getattr(g, "language", "en"),
     )
     quote_request.estimated_price = estimate_price(
         business,
@@ -1086,8 +1131,8 @@ def create_quote_request():
             """
             INSERT INTO quote_requests (
                 business_id, customer_name, email, phone, property_type, bedrooms, bathrooms,
-                frequency, notes, status, estimated_price, proposal, created_at, confirmation_token, consent_at, preferred_date
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                frequency, notes, status, estimated_price, proposal, created_at, confirmation_token, consent_at, preferred_date, customer_language
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
             """,
             (
                 quote_request.business_id,
@@ -1106,28 +1151,26 @@ def create_quote_request():
                 quote_request.confirmation_token,
                 quote_request.consent_at,
                 quote_request.preferred_date,
+                quote_request.customer_language,
             ),
         ))
         quote_request.id = cursor.fetchone()["id"]
     if business:
+        provider_language = business_profile(business).get("interface_language", "en")
         send_email(
             business.email,
-            f"New quote request from {quote_request.customer_name}",
-            f"{quote_request.customer_name} submitted a new cleaning quote request.\n\n"
-            f"Property: {quote_request.property_type}\n"
-            f"Bedrooms: {quote_request.bedrooms}\nBathrooms: {quote_request.bathrooms}\n"
-            f"Frequency: {quote_request.frequency}\nEstimated price: ${quote_request.estimated_price}\n\n"
-            f"Log in to review it: {request.url_root.rstrip('/')}{url_for('dashboard')}",
+            language_text(provider_language, f"New quote request from {quote_request.customer_name}", f"Nueva solicitud de cotización de {quote_request.customer_name}"),
+            language_text(provider_language,
+                f"{quote_request.customer_name} submitted a new cleaning quote request.\n\nProperty: {quote_request.property_type}\nBedrooms: {quote_request.bedrooms}\nBathrooms: {quote_request.bathrooms}\nFrequency: {quote_request.frequency}\nEstimated price: ${quote_request.estimated_price}\n\nLog in to review it: {request.url_root.rstrip('/')}{url_for('dashboard')}",
+                f"{quote_request.customer_name} envió una nueva solicitud de limpieza.\n\nPropiedad: {quote_request.property_type}\nHabitaciones: {quote_request.bedrooms}\nBaños: {quote_request.bathrooms}\nFrecuencia: {quote_request.frequency}\nPrecio estimado: ${quote_request.estimated_price}\n\nIngresa para revisarla: {request.url_root.rstrip('/')}{url_for('dashboard')}"),
             reply_to=quote_request.email,
         )
         send_email(
             quote_request.email,
-            f"Your quote request was received by {business.name}",
-            f"Hi {quote_request.customer_name},\n\n"
-            f"{business.name} received your cleaning quote request. Your starting estimate is "
-            f"${quote_request.estimated_price}. They will review the details and follow up with a proposal.\n\n"
-            f"This is a starting estimate, not a final or binding price.\n\n"
-            f"Best,\n{business.name}",
+            language_text(quote_request.customer_language, f"Your quote request was received by {business.name}", f"{business.name} recibió tu solicitud"),
+            language_text(quote_request.customer_language,
+                f"Hi {quote_request.customer_name},\n\n{business.name} received your cleaning quote request. Your starting estimate is ${quote_request.estimated_price}. They will review the details and follow up with a proposal.\n\nThis is a starting estimate, not a final or binding price.\n\nBest,\n{business.name}",
+                f"Hola {quote_request.customer_name},\n\n{business.name} recibió tu solicitud de limpieza. El estimado inicial es ${quote_request.estimated_price}. Revisarán los detalles y te enviarán una propuesta.\n\nEste es un estimado inicial, no un precio final.\n\nSaludos,\n{business.name}"),
             reply_to=business.email,
         )
     return redirect(url_for("request_received", token=quote_request.confirmation_token))
@@ -1216,6 +1259,7 @@ def create_multiple_quote_requests():
             confirmation_token=secrets.token_urlsafe(32),
             consent_at=created_at,
             preferred_date=preferred_date or None,
+            customer_language=getattr(g, "language", "en"),
         )
         quote_request.estimated_price = estimate_price(business, property_type, bedrooms, bathrooms, frequency)
         with get_connection() as connection:
@@ -1223,24 +1267,24 @@ def create_multiple_quote_requests():
                 """
                 INSERT INTO quote_requests (
                     business_id, customer_name, email, phone, property_type, bedrooms, bathrooms,
-                    frequency, notes, status, estimated_price, proposal, created_at, confirmation_token, consent_at, preferred_date
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                    frequency, notes, status, estimated_price, proposal, created_at, confirmation_token, consent_at, preferred_date, customer_language
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                 """,
                 (
                     business.id, customer_name, email, phone, property_type, bedrooms, bathrooms,
                     frequency, notes, quote_request.status, quote_request.estimated_price,
-                    quote_request.proposal, created_at, quote_request.confirmation_token, created_at, quote_request.preferred_date,
+                    quote_request.proposal, created_at, quote_request.confirmation_token, created_at, quote_request.preferred_date, quote_request.customer_language,
                 ),
             ))
             quote_request.id = cursor.fetchone()["id"]
         created_requests.append((business, quote_request))
+        provider_language = business_profile(business).get("interface_language", "en")
         send_email(
             business.email,
-            f"New quote request from {customer_name}",
-            f"{customer_name} included you in a request sent to local cleaning providers.\n\n"
-            f"Property: {property_type}\nBedrooms: {bedrooms}\nBathrooms: {bathrooms}\n"
-            f"Frequency: {frequency}\nStarting estimate: ${quote_request.estimated_price}\n\n"
-            f"Log in to review it: {request.url_root.rstrip('/')}{url_for('dashboard')}",
+            language_text(provider_language, f"New quote request from {customer_name}", f"Nueva solicitud de cotización de {customer_name}"),
+            language_text(provider_language,
+                f"{customer_name} included you in a request sent to local cleaning providers.\n\nProperty: {property_type}\nBedrooms: {bedrooms}\nBathrooms: {bathrooms}\nFrequency: {frequency}\nStarting estimate: ${quote_request.estimated_price}\n\nLog in to review it: {request.url_root.rstrip('/')}{url_for('dashboard')}",
+                f"{customer_name} te incluyó en una solicitud enviada a proveedores locales.\n\nPropiedad: {property_type}\nHabitaciones: {bedrooms}\nBaños: {bathrooms}\nFrecuencia: {frequency}\nEstimado inicial: ${quote_request.estimated_price}\n\nIngresa para revisarla: {request.url_root.rstrip('/')}{url_for('dashboard')}"),
             reply_to=email,
         )
 
@@ -1250,9 +1294,10 @@ def create_multiple_quote_requests():
     )
     send_email(
         email,
-        "Your cleaning quote requests were sent",
-        f"Hi {customer_name},\n\nYour request was sent to {len(created_requests)} cleaning providers:\n\n"
-        f"{summary}\n\nThese are starting estimates, not final or binding prices. Each provider can follow up separately.",
+        language_text(getattr(g, "language", "en"), "Your cleaning quote requests were sent", "Tus solicitudes de limpieza fueron enviadas"),
+        language_text(getattr(g, "language", "en"),
+            f"Hi {customer_name},\n\nYour request was sent to {len(created_requests)} cleaning providers:\n\n{summary}\n\nThese are starting estimates, not final or binding prices. Each provider can follow up separately.",
+            f"Hola {customer_name},\n\nTu solicitud fue enviada a {len(created_requests)} proveedores de limpieza:\n\n{summary}\n\nEstos son estimados iniciales, no precios finales. Cada proveedor puede responder por separado."),
     )
     return render_template("multi_request_received.html", customer_name=customer_name, requests=created_requests)
 
@@ -1376,6 +1421,7 @@ def settings():
     current_password = request.form.get("current_password", "")
     new_password = request.form.get("new_password", "")
     profile = business_profile(business)
+    interface_language = request.form.get("interface_language", profile.get("interface_language", "en"))
     profile_error = False
     if request.form.get("profile_fields_present") == "yes":
         description = request.form.get("description", "").strip()
@@ -1409,6 +1455,7 @@ def settings():
             "availability": availability,
             "languages": languages,
             "same_day": same_day,
+            "interface_language": interface_language,
             "years_experience": years_experience,
             "hourly_rate": hourly_rate,
             "public_phone": public_phone,
@@ -1425,6 +1472,7 @@ def settings():
             or availability not in PROFILE_AVAILABILITY_OPTIONS
             or len(languages) > 10
             or any(len(item) > 40 for item in languages)
+            or interface_language not in SUPPORTED_LANGUAGES
             or years_experience is not None and not 0 <= years_experience <= 100
             or hourly_rate is not None and not 10 <= hourly_rate <= 500
             or len(public_phone) > 40
@@ -1496,6 +1544,7 @@ def settings():
         )
     if not email_verified:
         send_verification_email(get_business(business.id))
+    session["language"] = interface_language if interface_language in SUPPORTED_LANGUAGES else "en"
     return redirect(url_for("settings", updated="1"))
 
 
@@ -1587,9 +1636,12 @@ def send_proposal(request_id: int):
         return "Business not found", 404
     delivered = send_email(
         quote_request.email,
-        f"Your cleaning proposal from {business.name}",
-        f"{proposal}\n\nReview and respond to this proposal:\n"
-        f"{request.url_root.rstrip('/')}{url_for('request_received', token=quote_request.confirmation_token)}",
+        language_text(quote_request.customer_language, f"Your cleaning proposal from {business.name}", f"Tu propuesta de limpieza de {business.name}"),
+        f"{proposal}\n\n" + language_text(
+            quote_request.customer_language,
+            "Review and respond to this proposal:\n",
+            "Revisa y responde a esta propuesta:\n",
+        ) + f"{request.url_root.rstrip('/')}{url_for('request_received', token=quote_request.confirmation_token)}",
         reply_to=business.email,
     )
     if not delivered:

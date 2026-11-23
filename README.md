@@ -45,6 +45,8 @@ Transactional email uses Resend's HTTPS API because free Render web services blo
 
 The consumer directory at `/cleaners` uses Google Places API (New) Text Search. Enable Places API (New) in Google Cloud, create a server-side API key with API and application restrictions, and configure `GOOGLE_PLACES_API_KEY`. Directory searches retrieve current business information live and do not copy Google reviews into the application database.
 
+The interface supports English and Spanish without duplicating routes. Consumer pages default to English unless the browser or saved cookie prefers Spanish. Providers choose and save a workspace language during registration or in Settings. Quote requests store the customer's language so transactional proposal emails can use the appropriate language.
+
 ### Render setup
 
 1. Create a PostgreSQL instance in Render.

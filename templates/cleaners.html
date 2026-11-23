@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ ui_language }}">
 <head>
   <meta charset="utf-8">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
@@ -83,11 +83,11 @@
 </head>
 <body>
   <div class="shell">
-    <nav><a class="brand" href="/">Get Cleaning Quote</a><div class="nav-links"><a href="/cleaners">Find cleaners</a><a href="/#for-businesses">For cleaning businesses</a><a href="/#feedback">Feedback</a><a href="/login">Log in</a></div></nav>
+    <nav><a class="brand" href="/">Get Cleaning Quote</a><div class="nav-links"><a href="/cleaners">{{ tr('Find cleaners','Buscar limpiadores') }}</a><a href="/#for-businesses">{{ tr('For cleaning businesses','Para negocios de limpieza') }}</a><a href="/#feedback">{{ tr('Feedback','Comentarios') }}</a><a href="/login">{{ tr('Log in','Ingresar') }}</a><a href="/language/{{ 'es' if ui_language == 'en' else 'en' }}?next={{ request.full_path|urlencode }}">{{ 'ES' if ui_language == 'en' else 'EN' }}</a></div></nav>
     <main>
       <section class="hero">
-        <h1>Find cleaners near you.</h1>
-        <p class="lead">Compare independent cleaners and cleaning companies by service, price, and available business information.</p>
+        <h1>{{ tr('Find cleaners near you.','Encuentra limpiadores cerca de ti.') }}</h1>
+        <p class="lead">{{ tr('Compare independent cleaners and cleaning companies by service, price, and available business information.','Compara limpiadores independientes y empresas por servicio, precio e información disponible.') }}</p>
         <form class="search" action="/cleaners" method="get" data-search-form>
           <input name="location" value="{{ location }}" maxlength="120" placeholder="City or ZIP code" aria-label="City or ZIP code" required>
           <select name="service" aria-label="Cleaning service">{% for value, label in services.items() %}<option value="{{ value }}" {% if service == value %}selected{% endif %}>{{ label|title }}</option>{% endfor %}</select>
@@ -97,7 +97,7 @@
           <select name="sort" aria-label="Sort results"><option value="relevance">Best match</option><option value="price" {% if sort == 'price' %}selected{% endif %}>Lowest platform price</option><option value="rating" {% if sort == 'rating' %}selected{% endif %}>Highest Google rating</option><option value="reviews" {% if sort == 'reviews' %}selected{% endif %}>Most Google reviews</option></select>
           <input name="language" value="{{ language }}" maxlength="80" placeholder="Language" aria-label="Language">
           <label class="compare-toggle"><input type="checkbox" name="same_day" value="yes" {% if same_day %}checked{% endif %}> Same-day</label>
-          <button class="search-button" type="submit"><span class="spinner" aria-hidden="true"></span><span class="search-button-text">Search cleaners</span></button>
+          <button class="search-button" type="submit"><span class="spinner" aria-hidden="true"></span><span class="search-button-text">{{ tr('Search cleaners','Buscar limpiadores') }}</span></button>
           <span class="search-status" role="status" aria-live="polite" hidden></span>
         </form>
       </section>

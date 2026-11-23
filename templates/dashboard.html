@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ ui_language }}">
 <head>
   <meta charset="utf-8">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
@@ -34,32 +34,33 @@
   <div class="shell">
     <header>
       <div>
-        <p class="muted">{{ business.name|upper }} / OWNER WORKSPACE</p>
-        <h1>Quote requests</h1>
+        <p class="muted">{{ business.name|upper }} / {{ tr('OWNER WORKSPACE','ESPACIO DEL PROPIETARIO') }}</p>
+        <h1>{{ tr('Quote requests','Solicitudes de cotización') }}</h1>
       </div>
       <div class="header-actions">
-        {% if developer %}<a href="/developer/feedback">Visitor feedback</a>{% endif %}
-        <a href="/q/{{ business.slug }}">View customer page</a>
-        <a href="/settings">Settings</a>
-        <form action="/logout" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="logout" type="submit">Log out</button></form>
+        <a href="/language/en?next=/dashboard">EN</a><a href="/language/es?next=/dashboard">ES</a>
+        {% if developer %}<a href="/developer/feedback">{{ tr('Visitor feedback','Comentarios de visitantes') }}</a>{% endif %}
+        <a href="/q/{{ business.slug }}">{{ tr('View customer page','Ver página del cliente') }}</a>
+        <a href="/settings">{{ tr('Settings','Configuración') }}</a>
+        <form action="/logout" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="logout" type="submit">{{ tr('Log out','Cerrar sesión') }}</button></form>
       </div>
     </header>
     {% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
     {% if not business.email_verified %}<div class="error">Your owner email is not verified. <form action="/resend-verification" method="post" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="logout" type="submit">Resend verification email</button></form></div>{% endif %}
-    <p class="muted">Capture requests, price them, and prepare proposals for your customers.</p>
+    <p class="muted">{{ tr('Capture requests, price them, and prepare proposals for your customers.','Recibe solicitudes, calcula precios y prepara propuestas para tus clientes.') }}</p>
     {% if requests %}
       {% for item in requests %}
         <article class="request">
           <div>
             <span class="badge">{{ item.status }}</span>
             <h2>{{ item.customer_name }}</h2>
-            <div class="meta">{{ item.email }}<br>{{ item.phone }}<br>{{ item.property_type|title }} · {{ item.bedrooms }} bedrooms · {{ item.bathrooms }} bathrooms<br>{{ item.frequency|title }} · received {{ item.created_at|friendly_time }}{% if item.preferred_date %}<br><strong>Preferred date: {{ item.preferred_date }}</strong>{% endif %}</div>
-            <p><strong>Estimate: ${{ item.estimated_price }}</strong></p>
-            <p>{{ item.notes or 'No extra notes.' }}</p>
+            <div class="meta">{{ item.email }}<br>{{ item.phone }}<br>{{ item.property_type|title }} · {{ item.bedrooms }} {{ tr('bedrooms','habitaciones') }} · {{ item.bathrooms }} {{ tr('bathrooms','baños') }}<br>{{ item.frequency|title }} · {{ tr('received','recibida') }} {{ item.created_at|friendly_time }}{% if item.preferred_date %}<br><strong>{{ tr('Preferred date','Fecha preferida') }}: {{ item.preferred_date }}</strong>{% endif %}</div>
+            <p><strong>{{ tr('Estimate','Estimado') }}: ${{ item.estimated_price }}</strong></p>
+            <p>{{ item.notes or tr('No extra notes.','Sin notas adicionales.') }}</p>
           </div>
           <div>
-            <h2>Proposal</h2>
+            <h2>{{ tr('Proposal','Propuesta') }}</h2>
             {% if item.proposal %}
               {% if item.status in ('accepted', 'declined') %}
                 <div class="proposal">{{ item.proposal }}</div>
@@ -69,29 +70,29 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <textarea class="proposal-editor" name="proposal" maxlength="10000" required>{{ item.proposal }}</textarea>
                 <div class="proposal-actions">
-                  <button class="button secondary" type="submit" formaction="/quote-requests/{{ item.id }}/proposal/save">Save draft</button>
-                  <button class="button" type="submit" formaction="/quote-requests/{{ item.id }}/proposal/send">{{ 'Send again' if item.status == 'sent' else 'Send proposal' }}</button>
+                  <button class="button secondary" type="submit" formaction="/quote-requests/{{ item.id }}/proposal/save">{{ tr('Save draft','Guardar borrador') }}</button>
+                  <button class="button" type="submit" formaction="/quote-requests/{{ item.id }}/proposal/send">{{ tr('Send again','Enviar de nuevo') if item.status == 'sent' else tr('Send proposal','Enviar propuesta') }}</button>
                 </div>
                 </form>
               {% endif %}
             {% else %}
-              <p class="muted">Generate a first proposal from this request.</p>
-              <button class="button" onclick="generateProposal({{ item.id }}, this)">Generate proposal</button>
+              <p class="muted">{{ tr('Generate a first proposal from this request.','Genera una primera propuesta a partir de esta solicitud.') }}</p>
+              <button class="button" onclick="generateProposal({{ item.id }}, this)">{{ tr('Generate proposal','Generar propuesta') }}</button>
             {% endif %}
           </div>
         </article>
       {% endfor %}
     {% else %}
-      <p class="muted">No requests yet. Share your customer page to start receiving leads.</p>
+      <p class="muted">{{ tr('No requests yet. Share your customer page to start receiving leads.','Aún no hay solicitudes. Comparte tu página de cliente para comenzar a recibir clientes potenciales.') }}</p>
     {% endif %}
   </div>
   <script>
     async function generateProposal(id, button) {
       button.disabled = true;
-      button.textContent = "Preparing...";
+      button.textContent = "{{ tr('Preparing...','Preparando...') }}";
       const response = await fetch("/api/quote-requests/" + id + "/proposal", { method: "POST", headers: { "X-CSRFToken": "{{ csrf_token() }}" } });
       if (response.ok) window.location.reload();
-      else { button.disabled = false; button.textContent = "Try again"; }
+      else { button.disabled = false; button.textContent = "{{ tr('Try again','Intentar de nuevo') }}"; }
     }
   </script>
 </body>

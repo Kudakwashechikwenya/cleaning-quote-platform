@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ ui_language }}">
 <head>
   <meta charset="utf-8">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
@@ -8,10 +8,11 @@
   <style>*{box-sizing:border-box}body{margin:0;padding:20px;background:#f5f8f4;color:#183027;font-family:Arial,sans-serif}.card{width:100%;max-width:430px;margin:10vh auto;padding:32px;background:#fff;border:1px solid #d8e5dc;border-radius:8px;box-shadow:0 20px 50px #18302712}h1{font:700 2.3rem Georgia,serif}form{display:grid;gap:13px}label{display:block;margin-bottom:6px;color:#6b7d73;font-size:.75rem;font-weight:700}input{width:100%;padding:12px;border:1px solid #d8e5dc;border-radius:4px;font-size:1rem}button{width:100%;padding:13px;border:0;border-radius:4px;background:#1f7655;color:white;font-weight:700;cursor:pointer}.error{color:#b42318}.success{padding:12px;background:#e7f2ea;color:#1f7655;border-radius:4px}a{color:#1f7655;font-weight:700;text-decoration:none}p{line-height:1.55}@media(max-width:480px){.card{margin:4vh auto;padding:24px}}</style>
 </head>
 <body><div class="card"><p><a href="/">getcleaningquote.co</a></p>
+  <p><a href="/language/en?next={{ request.path }}">EN</a> · <a href="/language/es?next={{ request.path }}">ES</a></p>
   {% if mode == 'forgot' %}
-    <h1>Reset your password</h1>
-    {% if sent %}<p class="success">If that email belongs to an account, a password-reset link has been sent.</p>{% else %}<p>Enter your owner email. We will send a link that expires in one hour.</p>{% endif %}
-    {% if not sent %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label for="email">OWNER EMAIL</label><input id="email" name="email" type="email" maxlength="254" required><button type="submit">Send reset link</button></form>{% endif %}
+    <h1>{{ tr('Reset your password','Restablece tu contraseña') }}</h1>
+    {% if sent %}<p class="success">{{ tr('If that email belongs to an account, a password-reset link has been sent.','Si ese correo pertenece a una cuenta, se envió un enlace para restablecer la contraseña.') }}</p>{% else %}<p>{{ tr('Enter your owner email. We will send a link that expires in one hour.','Ingresa tu correo de propietario. Enviaremos un enlace que vence en una hora.') }}</p>{% endif %}
+    {% if not sent %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label for="email">{{ tr('OWNER EMAIL','CORREO DEL PROPIETARIO') }}</label><input id="email" name="email" type="email" maxlength="254" required><button type="submit">{{ tr('Send reset link','Enviar enlace') }}</button></form>{% endif %}
   {% elif mode == 'reset' %}
     <h1>Choose a new password</h1>{% if error %}<p class="error">{{ error }}</p>{% endif %}
     <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label for="password">NEW PASSWORD (10+ CHARACTERS)</label><input id="password" name="password" type="password" minlength="10" autocomplete="new-password" required><button type="submit">Update password</button></form>
@@ -20,5 +21,5 @@
   {% else %}
     <h1>Link unavailable</h1><p class="error">This link is invalid or has expired.</p><p><a href="/forgot-password">Request a new password-reset link</a></p>
   {% endif %}
-  <p><a href="/login">← Back to login</a></p>
+  <p><a href="/login">← {{ tr('Back to login','Volver al inicio de sesión') }}</a></p>
 </div></body></html>

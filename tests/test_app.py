@@ -33,6 +33,25 @@ class QuotePlatformTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.mimetype, "image/svg+xml")
 
+    def test_language_switcher_supports_english_and_spanish_safely(self):
+        response = self.client.get("/language/es?next=/register")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/register")
+        spanish = self.client.get("/register")
+        self.assertIn(b"Crea tu cuenta de proveedor", spanish.data)
+        self.assertIn(b"Idioma del espacio de trabajo", spanish.data)
+        unsafe = self.client.get("/language/en?next=https://malicious.example")
+        self.assertEqual(unsafe.location, "/")
+
+    def test_provider_can_save_spanish_workspace_preference(self):
+        with self.client.session_transaction() as active_session:
+            active_session.clear()
+        self.client.post("/register", data={"provider_type": "independent", "preferred_language": "es", "name": "Limpieza Rosa", "email": "rosa@example.com", "password": "secure1234"})
+        dashboard = self.client.get("/dashboard")
+        self.assertIn(b"Solicitudes de cotizaci", dashboard.data)
+        business = get_business_by_email("rosa@example.com")
+        self.assertEqual(business_profile(business)["interface_language"], "es")
+
     def test_dashboard_requires_login(self):
         with self.client.session_transaction() as active_session:
             active_session.clear()

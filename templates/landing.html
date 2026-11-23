@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ ui_language }}">
 <head>
   <meta charset="utf-8">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
@@ -103,17 +103,17 @@
   <div class="shell">
     <nav>
       <a class="brand" href="/"><span class="brand-mark">GCQ</span><span>Get Cleaning Quote</span></a>
-      <div class="nav-links"><a href="/cleaners">Find cleaners</a><a href="#for-businesses">For cleaning businesses</a><button class="feedback-trigger" type="button">Feedback</button><a href="/login">Log in</a></div>
+      <div class="nav-links"><a href="/cleaners">{{ tr('Find cleaners','Buscar limpiadores') }}</a><a href="#for-businesses">{{ tr('For cleaning businesses','Para negocios de limpieza') }}</a><button class="feedback-trigger" type="button">{{ tr('Feedback','Comentarios') }}</button><a href="/login">{{ tr('Log in','Ingresar') }}</a><a href="/language/{{ 'es' if ui_language == 'en' else 'en' }}?next=/">{{ 'ES' if ui_language == 'en' else 'EN' }}</a></div>
     </nav>
 
     <main>
       <section class="hero">
-        <h1>Find and compare local cleaning companies.</h1>
-        <p class="lead">Search by location and service, compare current Google ratings and business details, then choose who you want to contact.</p>
+        <h1>{{ tr('Find and compare local cleaning companies.','Encuentra y compara servicios de limpieza locales.') }}</h1>
+        <p class="lead">{{ tr('Search by location and service, compare current Google ratings and business details, then choose who you want to contact.','Busca por ubicación y servicio, compara calificaciones de Google e información del negocio y elige a quién contactar.') }}</p>
         <form class="cleaner-search" action="/cleaners" method="get" data-search-form>
           <input name="location" maxlength="120" placeholder="City or ZIP code" aria-label="City or ZIP code" required>
           <select name="service" aria-label="Cleaning service"><option value="home">House cleaning</option><option value="apartment">Apartment cleaning</option><option value="office">Office cleaning</option><option value="airbnb">Airbnb cleaning</option><option value="move-out">Move-out cleaning</option></select>
-          <button class="button search-button" type="submit"><span class="spinner" aria-hidden="true"></span><span class="search-button-text">Find cleaners</span></button>
+          <button class="button search-button" type="submit"><span class="spinner" aria-hidden="true"></span><span class="search-button-text">{{ tr('Find cleaners','Buscar limpiadores') }}</span></button>
           <span class="search-status" role="status" aria-live="polite" hidden></span>
         </form>
         <p class="search-note">Compare up to three companies side by side. <button class="comparison-help" type="button">How comparison works</button></p>
@@ -133,7 +133,7 @@
     <section class="business" id="for-businesses">
       <div class="business-copy">
         <div class="eyebrow">For independent cleaners</div>
-        <h2>Own a cleaning business? Get better quote requests and send proposals faster.</h2>
+        <h2>{{ tr('Own a cleaning business? Get better quote requests and send proposals faster.','¿Tienes un negocio de limpieza? Recibe mejores solicitudes y envía propuestas más rápido.') }}</h2>
         <p>Create your customer quote page, set starting prices, collect complete job details, and manage proposals from one private workspace.</p>
         <div class="business-actions"><a class="button" href="/register">Start your free pilot</a><a class="button secondary" href="/login">Owner login</a></div>
       </div>
