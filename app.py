@@ -18,6 +18,22 @@ from flask_wtf.csrf import CSRFProtect, CSRFError
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover - fallback for lightweight local previews
+    def load_dotenv():
+        env_path = Path(__file__).with_name(".env")
+        if not env_path.exists():
+            return False
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+        return True
+
+load_dotenv()
 
 try:
     import psycopg

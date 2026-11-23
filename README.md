@@ -15,6 +15,8 @@ python app.py
 
 Open `http://127.0.0.1:5000` for the default customer page. Each business has its own public quote page at `/b/<business_id>`, and the owner workspace is at `http://127.0.0.1:5000/dashboard` after login.
 
+Copy `.env.example` to `.env` for local environment values. The `.env` file is ignored by Git and must never be committed.
+
 ## Test
 
 ```bash
