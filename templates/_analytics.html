@@ -1,0 +1,18 @@
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-HK29C8ZJV8" referrerpolicy="no-referrer"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { window.dataLayer.push(arguments); }
+    const analyticsLocation = new URL(window.location.pathname, window.location.origin);
+    const campaignParams = new URLSearchParams(window.location.search);
+    if (campaignParams.get('utm_campaign') === 'dfw_cleaner_search' &&
+        campaignParams.get('utm_source') === 'google' && campaignParams.get('utm_medium') === 'cpc') {
+      analyticsLocation.search = 'utm_source=google&utm_medium=cpc&utm_campaign=dfw_cleaner_search';
+    }
+    gtag('js', new Date());
+    gtag('config', 'G-HK29C8ZJV8', {
+      page_location: analyticsLocation.href,
+      page_referrer: document.referrer ? new URL(document.referrer).origin : '',
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false
+    });
+  </script>
