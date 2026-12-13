@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare your cleaning quotes | Cleaning Market</title>
+  <style>
+    body { margin: 0; background: #f5f8f4; color: #17352b; font: 1rem/1.55 system-ui, sans-serif; }
+    main { max-width: 68rem; margin: 3rem auto; padding: 0 1rem; }
+    .offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
+    article { padding: 1.25rem; background: white; border: 1px solid #d7e2da; border-radius: .75rem; overflow-wrap: anywhere; }
+    h2 { margin-top: 0; }
+    dt { font-weight: 700; margin-top: .7rem; }
+    dd { margin: 0; white-space: pre-wrap; }
+    a { color: #176e4e; }
+    button { min-height: 44px; background: #176e4e; color: white; padding: .5rem 1rem; border: 0; border-radius: .4rem; font: inherit; cursor: pointer; }
+  </style>
+</head>
+<body>
+<main>
+  <p>Cleaning Market</p>
+  <h1>Compare your cleaning quotes</h1>
+  <p>Save this private link to check for replies. Accepting a quote closes the other open offers.</p>
+  <div class="offers">
+    {% for business, quote, details, reviews in offers %}
+    <article>
+      <h2>{{ business.name }}</h2>
+      <p>{% if reviews.count %}{{ reviews.average }}/5 · {{ reviews.count }} verified reviews{% else %}No verified reviews yet{% endif %}</p>
+      {% if quote.status in ('sent', 'accepted') %}
+        <dl>
+          {% if details.price %}<dt>Quoted price</dt><dd>${{ details.price }} {{ quote.currency }}</dd>{% endif %}
+          {% if details.date %}<dt>Earliest availability</dt><dd>{{ details.date }}</dd>{% endif %}
+          <dt>Services included</dt><dd>{{ quote.proposal }}</dd>
+          <dt>Extra charges</dt><dd>{{ details.extras or 'None listed' }}</dd>
+        </dl>
+        {% if quote.status == 'sent' %}
+          <form method="post" action="{{ url_for('accept_proposal', token=quote.confirmation_token) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="offer_version" value="{{ quote.proposal_sent_at }}">
+            <button type="submit">Accept quote</button>
+          </form>
+        {% else %}
+          <p><strong>Accepted</strong></p>
+          <a href="{{ url_for('request_received', token=quote.confirmation_token) }}">View accepted quote</a>
+        {% endif %}
+      {% elif quote.status in ('closed', 'declined') %}
+        <p>{{ 'Closed' if quote.status == 'closed' else 'Declined' }}</p>
+      {% else %}
+        <p>Waiting for a quote.</p>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</main>
+</body>
+</html>

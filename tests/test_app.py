@@ -1,13 +1,24 @@
 import os
 import unittest
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from PIL import Image
+from app import database_query, get_connection, provider_checks, serves_location
 
 from app import account_token, app, business_profile, business_review_summary, get_business, get_business_by_email, get_default_business_id, get_feedback, get_quote_request, get_quote_requests, init_db, limiter
 
 
 class QuotePlatformTests(unittest.TestCase):
+    def test_service_areas_match_whole_cities_and_explicit_zip_codes(self):
+        profile = {"service_areas": "Dallas, Fort Worth TX, and ZIP 75201", "service_zips": ["75034"]}
+        for location in ("Dallas, TX", "Fort Worth", "75201", "75034-1234"):
+            self.assertTrue(serves_location(profile, location), location)
+        for location in ("Fort", "Worth", "7520", "75035", "Frisco"):
+            self.assertFalse(serves_location(profile, location), location)
+
     def setUp(self):
         app.config["TESTING"] = True
         app.config["WTF_CSRF_ENABLED"] = False
@@ -27,6 +38,109 @@ class QuotePlatformTests(unittest.TestCase):
         response = self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["status"], "ok")
+
+    def test_site_activity_counts_visits_and_chat_without_exposing_messages(self):
+        visitor = app.test_client()
+        for _ in range(2):
+            page = visitor.get("/")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(b"googletagmanager", page.data)
+            self.assertIn("https://www.googletagmanager.com", page.headers["Content-Security-Policy"])
+        with patch("app.ollama_support_reply", side_effect=["A reply", None]):
+            for _ in range(2):
+                self.assertEqual(visitor.post("/support/chat", data={"message": "Private test text"}).status_code, 200)
+        with patch.dict(os.environ, {"DEVELOPER_EMAIL": "demo@clean.co", "RENDER": "true",
+                                    "DEVELOPER_TOTP_SECRET": ""}):
+            self.assertEqual(visitor.get("/developer/activity").status_code, 404)
+            report = self.client.get("/developer/activity")
+            self.assertEqual(report.status_code, 200)
+            self.assertEqual(report.headers["Cache-Control"], "no-store")
+            self.assertNotIn(b"googletagmanager", report.data)
+            self.assertNotIn(b"Private test text", report.data)
+        with get_connection() as connection:
+            totals = {row["event"]: row["total"] for row in connection.execute(
+                "SELECT event, total FROM activity_totals"
+            ).fetchall()}
+        self.assertEqual(totals, {"Page views: Home": 2, "Daily browser visits": 1,
+                                  "Chat messages sent": 2, "Ollama replies": 1, "Ollama unavailable": 1})
+
+    @patch.dict(os.environ, {"SUPPORT_HUMAN_HANDOFF": "true"})
+    def test_support_chat_handoff_and_private_inbox(self):
+        with patch("app.ollama_support_reply", return_value="Select a city to find cleaners.") as ai:
+            first = self.client.post("/support/chat", data={"message": "How do I find a cleaner?"})
+            self.assertEqual(first.json["messages"][-1]["role"], "ai")
+            self.assertEqual(self.client.post("/support/chat", data={"action": "handoff"}).json["mode"], "human")
+            self.client.post("/support/chat", data={"message": "I need help with my profile."})
+            ai.assert_called_once()
+        with self.client.session_transaction() as state:
+            token = state["support_chat"]
+        stranger = app.test_client()
+        self.assertEqual(stranger.get(f"/support/chat?chat={token}").json["messages"], [])
+        self.assertEqual(stranger.get("/developer/support").status_code, 404)
+        with patch.dict(os.environ, {"DEVELOPER_EMAIL": "demo@clean.co"}):
+            reply = self.client.post("/developer/support", data={"chat": token, "message": "I can help."})
+            self.assertEqual(reply.status_code, 302)
+        self.assertEqual(self.client.get("/support/chat").json["messages"][-1],
+                         {"role": "support", "text": "I can help."})
+
+    def test_daily_digest_observes_central_time_and_skips_duplicate_sends(self):
+        runner = app.test_cli_runner()
+        with patch.dict(os.environ, {"DEVELOPER_EMAIL": "demo@clean.co"}), patch("app.datetime") as clock, patch(
+            "app.send_email", return_value=True
+        ) as send:
+            for utc_evening in (datetime(2026, 7, 10, 23, tzinfo=timezone.utc),
+                                datetime(2026, 12, 11, 0, tzinfo=timezone.utc)):
+                clock.now.side_effect = lambda zone: utc_evening.astimezone(zone)
+                for _ in range(2):
+                    result = runner.invoke(args=["send-activity-digest"])
+                    self.assertEqual(result.exit_code, 0, result.output)
+                clock.now.side_effect = lambda zone: (utc_evening - timedelta(hours=1)).astimezone(zone)
+                self.assertEqual(runner.invoke(args=["send-activity-digest"]).exit_code, 0)
+            self.assertEqual(send.call_count, 2)
+            self.assertEqual(send.call_args.args[0], "demo@clean.co")
+            self.assertIn("2026-12-09 (UTC)", send.call_args.args[2])
+
+    def test_support_chat_saves_message_when_ollama_is_unavailable(self):
+        with patch.dict(os.environ, {"SUPPORT_HUMAN_HANDOFF": "false"}), patch(
+            "app.ollama_support_reply", side_effect=[None, "I can help."]
+        ):
+            result = self.client.post("/support/chat", data={"message": "Can you help?"})
+            self.assertEqual(result.json, {"mode": "ai", "handoff_enabled": False,
+                                          "messages": [{"role": "visitor", "text": "Can you help?"}]})
+            self.assertEqual(self.client.post("/support/chat", data={"action": "handoff"}).status_code, 409)
+            retry = self.client.post("/support/chat", data={"message": "Trying again"})
+            self.assertEqual(retry.json["messages"][-1]["role"], "ai")
+
+    def test_chat_cleanup_keeps_recent_conversations(self):
+        now = datetime.now(timezone.utc)
+        with get_connection() as connection:
+            for token, age in (("expired", 31), ("recent", 29)):
+                connection.execute(*database_query(
+                    "INSERT INTO support_chats (token, mode, transcript, updated_at) VALUES (?, ?, ?, ?)",
+                    (token, "ai", "[]", (now - timedelta(days=age)).isoformat()),
+                ))
+        run = app.test_cli_runner().invoke(args=["purge-support-chats"])
+        self.assertEqual(run.exit_code, 0, run.output)
+        with get_connection() as connection:
+            rows = connection.execute("SELECT token FROM support_chats").fetchall()
+        self.assertEqual([row["token"] for row in rows], ["recent"])
+
+    def test_cleaner_can_publish_and_remove_a_profile_photo(self):
+        business = get_business(get_default_business_id())
+        upload = BytesIO()
+        Image.new("RGB", (16, 16), "green").save(upload, "PNG")
+        upload.seek(0)
+        response = self.client.post("/settings/photos/profile", data={"photo": (upload, "profile.png")})
+        self.assertIn("photo_saved=1", response.location)
+        path = f"/profile-photos/{business.id}/profile"
+        photo = self.client.get(path)
+        self.assertEqual(photo.mimetype, "image/jpeg")
+        self.assertIn(path.encode(), self.client.get(f"/q/{business.slug}").data)
+        invalid = self.client.post("/settings/photos/profile", data={"photo": (BytesIO(b"<svg/>"), "fake.jpg")})
+        self.assertIn("photo_error=", invalid.location)
+        self.assertEqual(self.client.get(path).data, photo.data)
+        self.client.post("/settings/photos/profile", data={"action": "remove"})
+        self.assertEqual(self.client.get(path).status_code, 404)
 
     def test_favicon_is_available(self):
         response = self.client.get("/static/favicon.svg")
@@ -130,20 +244,27 @@ class QuotePlatformTests(unittest.TestCase):
     def test_root_is_platform_homepage_not_a_tenant_quote_page(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Find and compare local cleaning companies", response.data)
-        self.assertIn(b"Search locally", response.data)
-        self.assertIn(b"Own a cleaning business?", response.data)
+        self.assertIn(b"Find and compare local cleaners", response.data)
+        self.assertIn(b"/for-cleaners", response.data)
+        self.assertNotIn(b"Coming soon: AI-assisted cleaning requests", response.data)
+        self.assertNotIn(b'href="/register"', response.data)
+        provider_page = self.client.get("/for-cleaners")
+        self.assertEqual(provider_page.status_code, 200)
+        self.assertIn(b'href="/register"', provider_page.data)
+        self.assertIn(b'href="/login"', provider_page.data)
+        self.assertNotIn(b'action="/cleaners"', provider_page.data)
+        self.assertIn(b"Own a cleaning business?", provider_page.data)
         self.assertNotIn(b'name="business_id"', response.data)
         self.assertIn(b'<link rel="canonical" href="https://getcleaningquote.co/">', response.data)
         self.assertIn(b'"@type": "WebSite"', response.data)
         self.assertIn(b'action="/cleaners"', response.data)
         self.assertIn(b"How comparison works", response.data)
-        self.assertIn(b"Select \xe2\x80\x9cCompare\xe2\x80\x9d on two or three", response.data)
+        self.assertIn(b"Select up to three Cleaning Market profiles", response.data)
         self.assertIn(b"Finding cleaners\xe2\x80\xa6", response.data)
-        self.assertIn(b">Find cleaners</a>", response.data)
-        self.assertIn(b">For cleaning businesses</a>", response.data)
+        self.assertIn(b">Find a cleaner</a>", provider_page.data)
+        self.assertIn(b">For cleaners</a>", response.data)
         self.assertIn(b">Feedback</button>", response.data)
-        self.assertIn(b">Log in</a>", response.data)
+        self.assertIn(b">Sign in</a>", provider_page.data)
 
     def test_visitor_can_submit_private_feedback(self):
         with self.client.session_transaction() as active_session:
@@ -194,7 +315,7 @@ class QuotePlatformTests(unittest.TestCase):
         self.assertIn(b'name="location"', response.data)
         self.assertIn(b'name="provider_type"', response.data)
         self.assertIn(b'name="max_price"', response.data)
-        self.assertIn(b"Searching for local cleaning companies", response.data)
+        self.assertIn(b"Searching for local cleaners", response.data)
         self.assertIn(b'href="/#feedback">Feedback</a>', response.data)
 
     def test_cleaner_directory_displays_live_google_results(self):
@@ -214,11 +335,11 @@ class QuotePlatformTests(unittest.TestCase):
         with patch("app.search_cleaners", return_value=(places, None)) as mocked_search:
             response = self.client.get("/cleaners?location=Dallas%2C+TX&service=home")
         self.assertEqual(response.status_code, 200)
-        mocked_search.assert_called_once_with("Dallas, TX", "home")
+        mocked_search.assert_called_once_with("Dallas, TX, United States", "home")
         self.assertIn(b"Bright Home Cleaning", response.data)
         self.assertIn(b"4.8", response.data)
         self.assertIn(b"42 Google reviews", response.data)
-        self.assertIn(b"Compare companies", response.data)
+        self.assertIn(b"Compare cleaners", response.data)
 
     def test_directory_filters_registered_independent_cleaners_by_price(self):
         self.client.post("/settings", data={
@@ -293,6 +414,41 @@ class QuotePlatformTests(unittest.TestCase):
         self.assertEqual(len(requests), 2)
         self.assertEqual({item.business_id for item in requests}, {first_business_id, second_business.id})
         self.assertEqual(mocked_email.call_count, 3)
+        comparison_path = f"/compare-quotes/{requests[0].comparison_token}"
+        self.assertTrue(requests[0].comparison_token)
+        self.assertEqual(requests[0].comparison_token, requests[1].comparison_token)
+        self.assertIn(comparison_path.encode(), response.data)
+        self.assertIn(comparison_path, mocked_email.call_args.args[2])
+        self.assertIn(b"Waiting for a quote", self.client.get(comparison_path).data)
+        self.assertEqual(self.client.get("/compare-quotes/unknown").status_code, 404)
+
+        for item, price in zip(requests, ("130", "160")):
+            with self.client.session_transaction() as active_session:
+                active_session["business_id"] = item.business_id
+            dashboard = self.client.get("/dashboard")
+            self.assertNotIn(comparison_path.encode(), dashboard.data)
+            with patch("app.send_email", return_value=True):
+                self.client.post(f"/quote-requests/{item.id}/proposal/send", data={
+                    "proposal": "Kitchen and bathrooms included.",
+                    "offer_price": price,
+                    "offer_date": "2027-01-01",
+                    "offer_extras": "Oven cleaning costs extra.",
+                })
+        with self.client.session_transaction() as active_session:
+            active_session.clear()
+        comparison = self.client.get(comparison_path)
+        self.assertEqual(comparison.headers["Cache-Control"], "no-store")
+        self.assertIn(b"$130.00", comparison.data)
+        self.assertIn(b"$160.00", comparison.data)
+        self.assertIn(b"Oven cleaning costs extra.", comparison.data)
+        first, second = [get_quote_request(item.id) for item in requests]
+        accepted = self.client.post(f"/request-received/{first.confirmation_token}/accept", data={
+            "offer_version": first.proposal_sent_at,
+        })
+        self.assertTrue(accepted.location.endswith(comparison_path))
+        self.assertEqual(get_quote_request(first.id).status, "accepted")
+        self.assertEqual(get_quote_request(second.id).status, "closed")
+        self.assertEqual(self.client.post(f"/request-received/{second.confirmation_token}/accept").status_code, 404)
 
     def test_cleaner_directory_handles_missing_api_configuration(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -406,18 +562,107 @@ class QuotePlatformTests(unittest.TestCase):
         self.assertIn(b"accepted and is now read-only", dashboard.data)
         self.assertNotIn(b"Changed after acceptance", dashboard.data)
 
-    def test_accepted_customer_can_submit_one_verified_review(self):
+    def test_booking_requires_confirmation_before_two_way_reviews(self):
         business_id = get_default_business_id()
         self.client.post("/quote-requests", data={"business_id": business_id, "customer_name": "Alex", "email": "alex@example.com", "phone": "555-0100", "property_type": "home", "bedrooms": "2", "bathrooms": "1", "frequency": "one-off", "preferred_date": "2026-12-10", "consent": "yes"})
         quote_request = get_quote_requests()[0]
         self.assertEqual(quote_request.preferred_date, "2026-12-10")
         with patch("app.send_email", return_value=True):
             self.client.post(f"/quote-requests/{quote_request.id}/proposal/send", data={"proposal": "A complete proposal."})
-        self.client.post(f"/request-received/{quote_request.confirmation_token}/accept")
-        response = self.client.post(f"/request-received/{quote_request.confirmation_token}/review", data={"rating": "5", "comment": "The provider was punctual and thorough."})
+        customer = app.test_client()
+        request_url = f"/request-received/{quote_request.confirmation_token}"
+        customer.post(f"{request_url}/accept")
+        self.assertEqual(customer.get(f"{request_url}/review").status_code, 409)
+        provider_url = f"/quote-requests/{quote_request.id}/booking"
+        starts_at = (datetime.now(timezone.utc) + timedelta(days=1)).replace(second=0, microsecond=0)
+        with patch("app.send_email", return_value=True):
+            proposal = self.client.post(provider_url, data={
+                "action": "propose", "starts_at": starts_at.strftime("%Y-%m-%dT%H:%M"), "time_zone": "UTC",
+            })
+            self.assertIn("Booking+updated", proposal.location)
+            with get_connection() as connection:
+                booking = connection.execute(*database_query(
+                    "SELECT version FROM cleaning_bookings WHERE quote_id = ?", (quote_request.id,)
+                )).fetchone()
+            version = booking["version"]
+            changed = customer.post(f"{request_url}/booking", data={"action": "confirm", "version": "stale"})
+            self.assertIn("booking_changed", changed.location)
+            self.assertIn(b"Confirm time", customer.get(request_url).data)
+            customer.post(f"{request_url}/booking", data={"action": "confirm", "version": version})
+            refused = self.client.post(provider_url, data={"action": "finish", "version": version})
+            self.assertIn("error=", refused.location)
+            with patch("app.datetime", wraps=datetime) as clock:
+                clock.now.return_value = starts_at + timedelta(hours=1)
+                self.client.post(provider_url, data={"action": "finish", "version": version})
+                customer.post(f"{request_url}/booking", data={"action": "complete", "version": version})
+        self.client.post(provider_url, data={"action": "review", "rating": "5", "comment": "The instructions were clear."})
+        self.assertIn(b"The instructions were clear.", customer.get(request_url).data)
+        response = customer.post(f"{request_url}/review", data={"rating": "5", "comment": "The provider was punctual and thorough."})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(business_review_summary(business_id), {"count": 1, "average": 5.0})
         self.assertEqual(self.client.get(f"/request-received/{quote_request.confirmation_token}/review").status_code, 302)
+        profile = self.client.get(f"/q/{get_business(business_id).slug}")
+        self.assertIn(b"The provider was punctual and thorough.", profile.data)
+        self.assertNotIn(b"The instructions were clear.", profile.data)
+
+    def test_verification_needs_developer_approval_and_expires(self):
+        business = get_business(get_default_business_id())
+        profile_url = f"/q/{business.slug}"
+        self.client.post("/settings/verification/insurance")
+        self.assertNotIn(b"Insurance verified", self.client.get(profile_url).data)
+        check = provider_checks(business)["insurance"]
+        decision_url = f"/developer/verification/{business.id}/insurance"
+        decision = {"decision": "approved", "revision": check["revision"], "checked": "yes",
+                    "expires_on": (datetime.now(timezone.utc).date() + timedelta(days=1)).isoformat()}
+        self.assertEqual(app.test_client().post(decision_url, data=decision).status_code, 404)
+        with patch.dict(os.environ, {"DEVELOPER_EMAIL": business.email, "DEVELOPER_TOTP_SECRET": ""}):
+            self.assertEqual(self.client.post(decision_url, data=decision).status_code, 302)
+        self.assertIn(b"Insurance verified", self.client.get(profile_url).data)
+        with patch("app.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime.now(timezone.utc) + timedelta(days=2)
+            self.assertNotIn(b"Insurance verified", self.client.get(profile_url).data)
+
+    def test_quote_draft_only_sends_notes_and_does_not_create_request(self):
+        with patch.dict(os.environ, {"OLLAMA_QUOTE_MODEL": "test-model", "OLLAMA_API_KEY": "test-key"}):
+            self.assertIn(b"Draft with AI", self.client.get(f"/request-quotes?business={get_default_business_id()}").data)
+            with patch("app.ollama_reply", return_value="Please clean the kitchen.") as model:
+                result = self.client.post("/quote-requests/draft", data={
+                    "notes": "kitchen needs cleaning", "email": "private@example.com",
+                })
+                self.assertEqual(result.json, {"draft": "Please clean the kitchen."})
+                self.assertEqual(model.call_args.args[2], [{"role": "user", "content": "kitchen needs cleaning"}])
+        self.assertEqual(get_quote_requests(), [])
+
+    def test_nearest_sort_uses_coordinates_and_keeps_unknown_distances_last(self):
+        google_results = [
+            {"name": name, "source": "google", "place_id": name, "rating": None,
+             "maps_url": "https://maps.google.com/", "coordinates": point}
+            for name, point in [("Unknown cleaner", None), ("Far cleaner", (33, -97)), ("Near cleaner", (32, -97))]
+        ]
+        with patch("app.search_cleaners", return_value=(google_results, None)), patch("app.geocode_search_area", return_value=(32, -97)):
+            response = self.client.get("/cleaners?location=Dallas&sort=distance")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertLess(html.index("Near cleaner"), html.index("Far cleaner"))
+        self.assertLess(html.index("Far cleaner"), html.index("Unknown cleaner"))
+
+    def test_nearest_sort_geocodes_cleaner_service_base(self):
+        business = get_business(get_default_business_id())
+        saved = self.client.post("/settings", data={
+            "name": business.name, "email": business.email, "current_password": "demo-password",
+            "profile_fields_present": "yes", "services": "home", "service_base": "75034",
+            "service_areas": "Dallas",
+        })
+        self.assertEqual(saved.status_code, 302)
+        self.assertIn(b'name="service_base"', self.client.get("/settings").data)
+        self.assertNotIn(b'name="service_latitude"', self.client.get("/settings").data)
+        with patch("app.geocode_search_area", side_effect=lambda location, country: {
+            "Dallas": (32.78, -96.80), "75034": (33.15, -96.86),
+        }[location]) as geocode:
+            response = self.client.get("/cleaners?location=Dallas&provider_type=company&sort=distance")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([call.args[0] for call in geocode.call_args_list], ["Dallas", "75034"])
+        self.assertIn(b"mi away", response.data)
 
     def test_visitor_can_privately_report_a_profile(self):
         business = get_business(get_default_business_id())
@@ -499,6 +744,38 @@ class QuotePlatformTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 400)
         self.assertIn(b"complete HTTPS photo links", response.data)
+
+    def test_canadian_profile_search_and_quote_use_cad(self):
+        business_id = get_default_business_id()
+        settings = self.client.post("/settings", data={
+            "name": "Toronto Clean Co.",
+            "email": "demo@clean.co",
+            "current_password": "demo-password",
+            "profile_fields_present": "yes",
+            "provider_type": "independent",
+            "services": ["home"],
+            "service_country": "CA",
+            "service_areas": "Toronto",
+            "service_zips": "m5v2t6, M5V 3A8",
+            "availability": "accepting",
+            "hourly_rate": "42",
+        })
+        self.assertEqual(settings.status_code, 302)
+        for location in ("m5v2t6", "Toronto,+ON"):
+            result = self.client.get(f"/cleaners?country=CA&location={location}&provider_type=independent")
+            self.assertIn(b"Toronto Clean Co.", result.data)
+            self.assertIn(b"From $42/hour CAD", result.data)
+        other_country = self.client.get("/cleaners?country=US&location=Toronto&provider_type=independent")
+        self.assertNotIn(b"Toronto Clean Co.", other_country.data)
+        with patch("app.send_email", return_value=True):
+            submitted = self.client.post("/quote-requests", data={
+                "business_id": business_id, "customer_name": "Alex", "email": "alex@example.com",
+                "phone": "555-0100", "property_type": "home", "bedrooms": "2", "bathrooms": "1",
+                "frequency": "one-off", "consent": "yes",
+            })
+        self.assertEqual(submitted.status_code, 302)
+        self.assertEqual(get_quote_requests()[0].currency, "CAD")
+        self.assertIn(b" CAD", self.client.get(submitted.location).data)
 
     def test_settings_rejects_incorrect_current_password(self):
         business_id = get_default_business_id()

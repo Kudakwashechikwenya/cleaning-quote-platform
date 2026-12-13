@@ -1,0 +1,71 @@
+<h2>Booking</h2>
+{% if booking %}
+  <p><strong>{{ booking|booking_time }}</strong></p>
+  {% set booking_labels = {
+    'proposed': 'Time proposed',
+    'confirmed': 'Booking confirmed',
+    'awaiting_completion': 'Waiting for customer to confirm completion',
+    'completed': 'Cleaning complete'
+  } %}
+  <p>{{ booking_labels[booking.status] }}</p>
+{% endif %}
+{% if provider_view %}
+  {% if not booking %}
+    <form method="post" action="{{ url_for('provider_booking', request_id=item.id) }}" class="proposal-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Propose a time <input type="datetime-local" name="starts_at" required></label>
+      <label>Time zone
+        <select name="time_zone" required>
+          <option value="">Choose time zone</option>
+          <option value="America/St_Johns">Newfoundland</option><option value="America/Halifax">Atlantic</option>
+          <option value="America/Toronto">Eastern</option><option value="America/Chicago">Central</option>
+          <option value="America/Regina">Saskatchewan</option><option value="America/Denver">Mountain</option>
+          <option value="America/Phoenix">Arizona</option><option value="America/Los_Angeles">Pacific</option>
+          <option value="America/Whitehorse">Yukon</option><option value="America/Anchorage">Alaska</option>
+          <option value="Pacific/Honolulu">Hawaii</option>
+        </select>
+      </label>
+      <button class="button" name="action" value="propose">Send proposed time</button>
+    </form>
+  {% elif booking.status in ('confirmed', 'proposed') %}
+    <form method="post" action="{{ url_for('provider_booking', request_id=item.id) }}" class="proposal-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="version" value="{{ booking.version }}">
+      {% if booking.status == 'confirmed' %}
+        <button class="button" name="action" value="finish">Request completion confirmation</button>
+      {% else %}
+        <button class="button secondary" name="action" value="withdraw">Withdraw proposed time</button>
+      {% endif %}
+    </form>
+  {% elif booking.status == 'completed' %}
+    {% if booking.customer_rating %}
+      <p>Your review of the customer was shared privately.</p>
+    {% else %}
+      <form method="post" action="{{ url_for('provider_booking', request_id=item.id) }}" class="proposal-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Customer rating <input type="number" name="rating" min="1" max="5" required></label>
+        <label>Private review for the customer <textarea name="comment" minlength="10" maxlength="1500" required></textarea></label>
+        <button class="button" name="action" value="review">Send customer review</button>
+      </form>
+    {% endif %}
+  {% endif %}
+{% else %}
+  {% if request.args.get('booking_changed') %}<p role="status">The booking changed or the proposed time has passed.</p>{% endif %}
+  {% if not booking %}
+    <p>The cleaner will propose a time for you to confirm here.</p>
+  {% elif booking.status in ('proposed', 'awaiting_completion') %}
+    <div class="actions"><form method="post" action="{{ url_for('customer_booking', token=quote_request.confirmation_token) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="version" value="{{ booking.version }}">
+      {% if booking.status == 'proposed' %}
+        <button name="action" value="confirm">Confirm time</button>
+        <button class="decline" name="action" value="decline">Request another time</button>
+      {% else %}
+        <button name="action" value="complete">Confirm cleaning is complete</button>
+      {% endif %}
+    </form></div>
+  {% elif booking.status == 'completed' and booking.customer_rating %}
+    <p><strong>Your cleaner’s review of you · {{ booking.customer_rating }}/5</strong></p>
+    <p>{{ booking.customer_comment }}</p>
+  {% endif %}
+{% endif %}

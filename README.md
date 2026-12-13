@@ -56,11 +56,46 @@ The interface supports English and Spanish without duplicating routes. Consumer 
 3. Set the build command to `pip install -r requirements.txt`.
 4. Set the start command to `gunicorn --workers 2 --bind 0.0.0.0:$PORT app:app`.
 5. Add `DATABASE_URL` using the database's internal connection URL.
-6. Add a generated `SECRET_KEY` and set `DEBUG=False`.
-7. Deploy and check `/api/health`.
-8. Submit a quote, confirm its unguessable confirmation URL works, restart or redeploy, and confirm the request remains in the dashboard.
+6. Set a random `SECRET_KEY` of at least 32 characters, `DEBUG=False`, and `SESSION_COOKIE_SECURE=True` in Render.
+7. Provision a private Redis-compatible service and set its connection URL as `RATELIMIT_STORAGE_URI` on the web service. Both Gunicorn workers must use the same instance. Use `rediss://` when the provider offers TLS.
+8. Set up developer access and the support cleanup job as described below.
+9. Deploy and check `/api/health`. Verify the session cookie has the Secure and HttpOnly attributes over HTTPS, and confirm rate limits apply across workers.
+10. Submit a test quote, open its confirmation link, restart or redeploy, and confirm the request remains in the dashboard.
 
 The current SQLite database is not automatically copied into PostgreSQL. For this early MVP, create fresh production data. Before launch, use a proper database dump/import process if existing customer data must be retained.
+
+### Developer access and support chat
+
+Set `DEVELOPER_EMAIL` to the existing owner account. Generate a dedicated Base32 authenticator key in a trusted terminal with `python -c 'import base64, secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())'`. Save it as `DEVELOPER_TOTP_SECRET` in Render's environment and add it manually to your authenticator as a time-based, six-digit account. Keep a recovery copy in your password manager. In the dashboard, click **Verify developer access** and enter your password and current code. The inbox and feedback controls unlock for one hour. To recover from a lost authenticator, replace the key through the hosting dashboard and enroll the replacement key.
+
+Human handoff is off by default. Set `SUPPORT_HUMAN_HANDOFF=True` only when the support inbox is staffed.
+
+Chats expire after 30 days without activity. The cleanup command deletes expired rows from the active database and can share the daily activity email job below. If you skip email, schedule `flask --app app purge-support-chats` with `0 0 * * *` instead. Existing backups follow the backup provider's retention settings.
+
+### Backup restore check
+
+Enable managed PostgreSQL backups and confirm the provider's restore retention. Restore a recent backup to a new, isolated PostgreSQL instance. Check the expected account, profile, quote and chat tables and representative records, then run the app against the restored database in a private environment with email and AI credentials unset. Test a login and quote read there before relying on the backup. Keep the live database connection unchanged during the drill.
+
+### Marketplace upgrades
+
+- Set `OLLAMA_API_KEY` and `OLLAMA_QUOTE_MODEL` to enable **Draft with AI** in the single- and multi-cleaner quote forms. The quote model is configured separately from Phenias.
+- Enable the Google Geocoding API and set a restricted server-side `GOOGLE_GEOCODING_API_KEY` for **Nearest first**. Platform profiles can add their service city or postal code, offered languages, and whether they can take same-day requests in **Settings**. Distances are approximate straight-line distances within matching results. The app looks up approximate locations during distance searches. Profiles without a distance estimate still appear.
+- Check the **Cleaner verification requests** section under **Visitor feedback**. Contact applicants privately to check their evidence. Keep identity documents and insurance or license paperwork out of the app. Record the approval and its expiration only after the check.
+- After a customer accepts a quote, propose a time from the cleaner dashboard. The customer confirms the booking through their private quote link. After the booked time, request completion confirmation from the dashboard. Both parties can review after the customer confirms completion. Customers see their cleaner's review privately through the same link.
+
+## Site activity
+
+Set `DEVELOPER_EMAIL` to your existing owner account email. Sign in to that account and open **Site activity** from the dashboard to see the last 30 days of daily totals. The report contains aggregates only and is available without developer MFA. The separate support inbox continues to use developer MFA in production.
+
+### Daily activity email
+
+To email the previous completed UTC day's totals to the owner at 6:00 p.m. Central, create a Render Cron Job from the same repository and deploy branch. Use these settings:
+
+- Build command: `pip install -r requirements.txt`
+- Schedule: `0 0,23 * * *`
+- Command: `flask --app app purge-support-chats && flask --app app send-activity-digest`
+
+The command checks America/Chicago time and sends at the matching UTC hour only. Share the web service's `DATABASE_URL`, `DEVELOPER_EMAIL`, `RESEND_API_KEY`, `MAIL_FROM`, `SECRET_KEY`, and `RATELIMIT_STORAGE_URI` with the job. Keep `DEBUG=False` and `SESSION_COOKIE_SECURE=True`. Use `flask --app app send-activity-digest --preview` to print the summary without sending email.
 
 ## Production process
 

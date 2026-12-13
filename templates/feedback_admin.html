@@ -35,6 +35,26 @@
     {% else %}
       <p class="muted">No visitor feedback has been submitted yet.</p>
     {% endif %}
+    <h2 id="verification">Cleaner verification requests</h2>
+    <p>Contact the cleaner privately. Approve only after checking identity, current insurance, or the license with its issuing authority as appropriate.</p>
+    {% for check in checks %}
+      <article class="feedback-card">
+        <strong>{{ check.name }} · {{ check.kind|title }}</strong>
+        <p><a href="mailto:{{ check.email }}">{{ check.email }}</a> · {{ check.status|title }}{% if check.expires_on %} through {{ check.expires_on }}{% endif %}</p>
+        {% if check.status != 'declined' %}
+          <form method="post" action="{{ url_for('decide_provider_verification', business_id=check.business_id, kind=check.kind) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="revision" value="{{ check.revision }}">
+            {% if check.status == 'pending' %}
+              <label>Valid through <input type="date" name="expires_on"></label>
+              <label><input type="checkbox" name="checked" value="yes"> I checked the evidence</label>
+              <button name="decision" value="approved">Approve</button>
+            {% endif %}
+            <button name="decision" value="declined">{{ 'Revoke' if check.status == 'approved' else 'Decline' }}</button>
+          </form>
+        {% endif %}
+      </article>
+    {% else %}<p>No verification requests yet.</p>{% endfor %}
     <h2>Profile safety reports</h2>
     {% for report in reports %}<article class="feedback-card"><div class="feedback-head"><strong>{{ report.business_name }}</strong><span class="rating">{{ report.reason|title }} · {{ report.status }}</span></div>{% if report.reporter_email %}<p><a href="mailto:{{ report.reporter_email }}">{{ report.reporter_email }}</a></p>{% endif %}<p class="message">{{ report.details }}</p><p class="muted">{{ report.created_at|friendly_time }}</p></article>{% else %}<p class="muted">No profile reports have been submitted.</p>{% endfor %}
   </main>

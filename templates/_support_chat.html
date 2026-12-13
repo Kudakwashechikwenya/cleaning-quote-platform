@@ -1,0 +1,36 @@
+<style>
+  .support-launch { position:fixed; bottom:1rem; right:1rem; z-index:3; display:grid; place-items:center; width:48px; height:48px; background:#176e4e; color:white; border:0; border-radius:50%; cursor:pointer; box-shadow:0 4px 14px #142e2533; }
+  .support-launch:focus-visible { outline:2px solid #17352b; outline-offset:3px; }
+  .support-icon { position:relative; width:20px; height:15px; border:2px solid currentColor; border-radius:5px; }
+  .support-icon::after { content:""; position:absolute; left:3px; bottom:-4px; width:5px; height:5px; background:#176e4e; border-left:2px solid currentColor; border-bottom:2px solid currentColor; transform:skewY(-30deg); }
+  .support-chat { box-sizing:border-box; position:fixed; inset:auto 1rem 4.5rem auto; z-index:4; margin:0; width:min(24rem, calc(100% - 2rem)); max-height:calc(100dvh - 5.5rem); overflow:auto; padding:1rem; border:1px solid #d7e2da; border-radius:1rem; color:#17352b; background:white; box-shadow:0 12px 32px #142e2533; }
+  .support-chat header { display:flex; gap:.7rem; align-items:center; padding-bottom:.8rem; border-bottom:1px solid #e4ece7; }
+  .support-chat header [data-close] { margin-left:auto; }
+  .support-chat h2 { margin:0; font-size:1.15rem; }
+  .support-subtitle { color:#52675f; font-size:.85rem; }
+  .support-avatar { flex:none; display:grid; place-items:center; width:2.4rem; height:2.4rem; border-radius:50%; background:#e3f1e8; font-size:1.3rem; }
+  .support-message-row { display:flex; align-items:flex-end; gap:.45rem; margin:.7rem 0; }
+  .support-message-row .support-avatar { width:1.8rem; height:1.8rem; font-size:1rem; }
+  .support-message-row.visitor { justify-content:flex-end; }
+  .support-bubble { max-width:80%; padding:.65rem .8rem; border-radius:1rem; background:#eff4f1; }
+  .support-message-row.visitor .support-bubble { background:#176e4e; color:white; }
+  .support-sender { display:block; font-size:.78rem; margin-bottom:.15rem; }
+  .support-joined { margin:1rem 0; text-align:center; color:#52675f; font-size:.85rem; }
+  .support-chat textarea { box-sizing:border-box; width:100%; font:inherit; padding:.65rem; border:1px solid #9fb3a9; border-radius:.4rem; resize:vertical; }
+  .support-chat button { margin:.3rem 0; cursor:pointer; font:inherit; }
+  .support-messages { max-height:35vh; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; }
+</style>
+<button class="support-launch" type="button" aria-label="Chat with Phenias" title="Chat with Phenias" aria-expanded="false" aria-controls="phenias-chat"><span class="support-icon" aria-hidden="true"></span></button>
+<dialog class="support-chat" id="phenias-chat" aria-labelledby="support-title"
+        data-endpoint="{{ url_for('support_chat') }}" data-csrf="{{ csrf_token() }}">
+  <header><span class="support-avatar" aria-hidden="true">👨🏽‍💻</span><div><h2 id="support-title">Phenias</h2><span class="support-subtitle">AI support assistant</span></div><button type="button" data-close>Close</button></header>
+  <p class="support-joined">Phenias has joined the chat</p>
+  <div class="support-messages" role="log" aria-label="Conversation"></div>
+  <p data-status role="status"></p>
+  <form>
+    <textarea id="support-message" name="message" aria-label="Your message" placeholder="Your message…" rows="2" maxlength="1000" required></textarea>
+    <button type="submit">Send</button>
+    <button type="button" data-handoff hidden>Talk to a human</button>
+  </form>
+</dialog>
+<script src="{{ url_for('static', filename='support-chat.js') }}" defer></script>

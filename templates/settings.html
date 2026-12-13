@@ -66,7 +66,10 @@
             <label>SERVICES OFFERED</label>
             <div class="checks">{% for value, label in profile_service_options.items() %}<label class="check"><input type="checkbox" name="services" value="{{ value }}" {% if value in profile.services %}checked{% endif %}>{{ label }}</label>{% endfor %}</div>
           </div>
-          <div><label for="service_areas">SERVICE AREAS</label><input id="service_areas" name="service_areas" maxlength="500" value="{{ profile.service_areas }}" placeholder="Dallas, Plano, Frisco, ZIP 75201"></div>
+          <div><label for="service_areas">SERVICE CITIES</label><input id="service_areas" name="service_areas" maxlength="500" value="{{ profile.service_areas }}" placeholder="Dallas, Plano, Frisco"></div>
+          <div><label for="service_country">SERVICE COUNTRY</label><select id="service_country" name="service_country"><option value="US" {% if profile.service_country == 'US' %}selected{% endif %}>United States</option><option value="CA" {% if profile.service_country == 'CA' %}selected{% endif %}>Canada</option></select><p class="hint">New quotes use USD in the United States and CAD in Canada. Review your rates after changing countries.</p></div>
+          <div><label for="service_zips">SERVICE POSTAL CODES</label><input id="service_zips" name="service_zips" maxlength="300" value="{{ profile.service_zips|join(', ') }}" placeholder="75201 or M5V 2T6"><p class="hint">Enter up to 30 postal codes where you take jobs, separated by commas.</p></div>
+          <div><label for="service_base">SERVICE CITY OR POSTAL CODE</label><input id="service_base" name="service_base" maxlength="120" value="{{ profile.service_base }}" placeholder="Dallas, TX or 75201"><small>Used to estimate distance. Enter a city or postal code.</small></div>
           <div><label for="languages">LANGUAGES</label><input id="languages" name="languages" maxlength="400" value="{{ profile.languages|join(', ') }}" placeholder="English, Spanish"></div>
           <label class="check"><input type="checkbox" name="same_day" value="yes" {% if profile.same_day %}checked{% endif %}> Same-day requests may be available</label>
           <div class="grid">
@@ -122,6 +125,42 @@
         <div><label for="current_password">{{ tr('CURRENT PASSWORD','CONTRASEÑA ACTUAL') }}</label><input id="current_password" name="current_password" type="password" autocomplete="current-password" required></div>
         <button type="submit">{{ tr('Save settings','Guardar configuración') }}</button>
       </form>
+      {% if verification_labels %}
+      <section id="verification">
+        <h2>Profile verification</h2>
+        <p>Request a manual check. Our team will contact your verified account email to arrange a private evidence review.</p>
+        {% for kind, label in verification_labels.items() %}
+          {% set check = verification_checks.get(kind) %}
+          <form method="post" action="{{ url_for('request_provider_verification', kind=kind) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <p><strong>{{ kind|title }}</strong>{% if check %} · {{ check.status|title }}{% if check.expires_on %} through {{ check.expires_on }}{% endif %}{% endif %}</p>
+            {% if business.email_verified and (not check or check.status != 'pending') %}<button type="submit">Request {{ kind }} check</button>{% endif %}
+          </form>
+        {% endfor %}
+      </section>
+      {% endif %}
+      {% if photo_choices %}
+      <details class="section-panel" id="profile-photos" {% if photo_error or photo_saved %}open{% endif %}>
+        <summary>{{ tr('Profile photos','Fotos del perfil') }}</summary>
+        <div class="section-body">
+          <p class="hint">Add a photo of yourself or your team and up to three photos of products or equipment you use. These photos will be public. Upload only photos you have permission to share, without customer details or private documents.</p>
+          {% if photo_error %}<p class="error" role="alert">{{ photo_error }}</p>{% endif %}
+          {% if photo_saved %}<p class="success" role="status">Profile photos updated.</p>{% endif %}
+          {% for slot, label in photo_choices.items() %}
+          <form method="post" enctype="multipart/form-data" action="{{ url_for('save_profile_photo', slot=slot) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if slot in photo_slots %}
+            <img src="{{ url_for('public_profile_photo', business_id=business.id, slot=slot) }}" alt="{{ label }}" width="96" height="96" style="object-fit:cover;border-radius:8px">
+            {% endif %}
+            <label for="photo-{{ slot }}">{{ label }}</label>
+            <input id="photo-{{ slot }}" type="file" name="photo" accept="image/jpeg,image/png,image/webp">
+            <button type="submit">{{ 'Replace photo' if slot in photo_slots else 'Upload photo' }}</button>
+            {% if slot in photo_slots %}<button type="submit" name="action" value="remove">Remove photo</button>{% endif %}
+          </form>
+          {% endfor %}
+        </div>
+      </details>
+      {% endif %}
       <details class="danger">
         <summary>{{ tr('Delete account','Eliminar cuenta') }}</summary>
         <div class="danger-inner">

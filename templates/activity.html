@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Site activity | Cleaning Market</title>
+  <style>
+    body { margin: 2rem auto; padding: 0 1rem; max-width: 52rem; background: #fbfaf5; color: #172d25; font: 1rem/1.5 system-ui, sans-serif; }
+    a { color: #1d7353; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: .6rem; border-bottom: 1px solid #d5ded6; text-align: left; }
+    th:last-child, td:last-child { text-align: right; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="{{ url_for('dashboard') }}">Back to dashboard</a>
+    <h1>Site activity</h1>
+    <p>Last 30 days (UTC). Daily browser visits are estimated from the session cookie.</p>
+    {% if rows %}
+      <table>
+        <thead><tr><th scope="col">Date</th><th scope="col">Activity</th><th scope="col">Count</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+            <tr><td>{{ row.day }}</td><td>{{ row.event }}</td><td>{{ row.total }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>No activity recorded yet.</p>
+    {% endif %}
+  </main>
+</body>
+</html>

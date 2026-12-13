@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Find local cleaning companies | Get Cleaning Quote</title>
+  <title>Find local cleaning companies | Cleaning Market</title>
   <meta name="description" content="Find and compare local cleaning companies and independent cleaners by location, service, and price.">
   <link rel="canonical" href="https://getcleaningquote.co/cleaners">
   <style>
@@ -43,7 +43,7 @@
     .badge { display:inline-flex; padding:6px 9px; border-radius:5px; background:var(--soft); color:var(--ink); font-size:.82rem; font-weight:750; }
     .price { background:#e5f3eb; color:var(--dark); }
     .verified { background:#e5effa;color:#24557a; }
-    .actions { display:flex; align-items:center; gap:9px; }
+    .actions { display:flex; align-items:center; flex-wrap:wrap; gap:9px; }
     .actions a { padding:10px 12px; border-radius:6px; font-size:.85rem; font-weight:750; white-space:nowrap; }
     .actions .maps { border:1px solid var(--green); text-decoration:none; }
     .favorite { min-height:38px;padding:8px 10px;border-color:#c7d6cb;background:white;color:var(--ink);font-size:.84rem; }
@@ -84,18 +84,19 @@
 </head>
 <body>
   <div class="shell">
-    <nav><a class="brand" href="/">Get Cleaning Quote</a><div class="nav-links"><a href="/cleaners">{{ tr('Find cleaners','Buscar limpiadores') }}</a><a href="/#for-businesses">{{ tr('For cleaning businesses','Para negocios de limpieza') }}</a><a href="/#feedback">{{ tr('Feedback','Comentarios') }}</a><a href="/login">{{ tr('Log in','Ingresar') }}</a><a href="/language/{{ 'es' if ui_language == 'en' else 'en' }}?next={{ request.full_path|urlencode }}">{{ 'ES' if ui_language == 'en' else 'EN' }}</a></div></nav>
+    <nav><a class="brand" href="/">Cleaning Market</a><div class="nav-links"><a href="/for-cleaners">{{ tr('For cleaners','Para profesionales de limpieza') }}</a><a href="/language/{{ 'es' if ui_language == 'en' else 'en' }}?next={{ request.full_path|urlencode }}">{{ 'ES' if ui_language == 'en' else 'EN' }}</a></div></nav>
     <main>
       <section class="hero">
         <h1>{{ tr('Find cleaners near you.','Encuentra limpiadores cerca de ti.') }}</h1>
         <p class="lead">{{ tr('Compare independent cleaners and cleaning companies by service, price, and available business information.','Compara limpiadores independientes y empresas por servicio, precio e información disponible.') }}</p>
         <form class="search" action="/cleaners" method="get" data-search-form>
-          <input name="location" value="{{ location }}" maxlength="120" placeholder="City or ZIP code" aria-label="City or ZIP code" required>
+          <select name="country" aria-label="Country"><option value="US" {% if country == 'US' %}selected{% endif %}>United States</option><option value="CA" {% if country == 'CA' %}selected{% endif %}>Canada</option></select>
+          <input name="location" value="{{ location }}" maxlength="120" placeholder="City or postal code" aria-label="City or postal code" required>
           <select name="service" aria-label="Cleaning service">{% for value, label in services.items() %}<option value="{{ value }}" {% if service == value %}selected{% endif %}>{{ label|title }}</option>{% endfor %}</select>
           <select name="provider_type" aria-label="Provider type"><option value="all">All providers</option>{% for value, label in provider_types.items() %}<option value="{{ value }}" {% if provider_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
           <input name="max_price" value="{{ max_price }}" type="number" min="10" max="5000" step="1" placeholder="Max price" aria-label="Maximum starting price">
           <select name="availability" aria-label="Availability"><option value="all">Any availability</option>{% for value, label in availability_options.items() %}<option value="{{ value }}" {% if availability == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-          <select name="sort" aria-label="Sort results"><option value="relevance">Best match</option><option value="price" {% if sort == 'price' %}selected{% endif %}>Lowest platform price</option><option value="rating" {% if sort == 'rating' %}selected{% endif %}>Highest Google rating</option><option value="reviews" {% if sort == 'reviews' %}selected{% endif %}>Most Google reviews</option></select>
+          <select name="sort" aria-label="Sort results"><option value="relevance">Best match</option><option value="distance" {% if sort == "distance" %}selected{% endif %}>Nearest first</option><option value="price" {% if sort == 'price' %}selected{% endif %}>Lowest platform price</option><option value="rating" {% if sort == 'rating' %}selected{% endif %}>Highest Google rating</option><option value="reviews" {% if sort == 'reviews' %}selected{% endif %}>Most Google reviews</option></select>
           <input name="language" value="{{ language }}" maxlength="80" placeholder="Language" aria-label="Language">
           <label class="compare-toggle"><input type="checkbox" name="same_day" value="yes" {% if same_day %}checked{% endif %}> Same-day</label>
           <button class="search-button" type="submit"><span class="spinner" aria-hidden="true"></span><span class="search-button-text">{{ tr('Search cleaners','Buscar limpiadores') }}</span></button>
@@ -104,41 +105,50 @@
       </section>
 
       {% if searched %}
-        <div class="results-head"><h2>Cleaning providers{% if location %} near {{ location }}{% endif %}</h2>{% if has_google_results %}<span class="attribution">Some business information provided by Google Maps</span>{% endif %}</div>
+        <div class="results-head"><h2>Cleaning providers{% if location %} near {{ location }}{% endif %}</h2>{% if has_google_results or (sort == "distance" and results|selectattr("distance", "defined")|list) %}<span class="attribution">Some business information provided by Google Maps</span>{% endif %}</div>
         {% if notice %}<p class="notice">{{ notice }} Registered platform profiles are shown below.</p>{% endif %}
         {% if error %}<p class="error">{{ error }}</p>
         {% elif results %}
           <div class="directory-tools"><button class="save-search" type="button">Save this search</button><a href="https://www.google.com/maps/search/?api=1&amp;query={{ ('cleaning services in ' ~ location)|urlencode }}" target="_blank" rel="noopener noreferrer">View area on Google Maps ↗</a></div>
+          {% for source, heading in [('platform', 'Cleaning Market profiles'), ('google', 'Other nearby businesses on Google Maps')] %}
+          {% set listings = results|selectattr('source', 'equalto', source)|list %}
+          {% if listings %}
+          <h2>{{ heading }}</h2>
           <div class="results">
-            {% for cleaner in results %}
-              <article class="card" data-name="{{ cleaner.name }}" data-business-id="{{ cleaner.business_id or '' }}" data-address="{{ cleaner.address }}" data-provider="{{ cleaner.provider_label }}" data-price="{{ cleaner.price_label }}" data-rating="{{ cleaner.rating if cleaner.rating is not none else 'Not available' }}" data-reviews="{{ cleaner.review_count if cleaner.source == 'google' else 'Not available' }}">
+            {% for cleaner in listings %}
+              <article class="card" data-name="{{ cleaner.name }}" data-business-id="{{ cleaner.business_id or '' }}" data-address="{{ cleaner.address }}" data-provider="{{ cleaner.provider_label }}" data-price="{{ cleaner.price_label }}" data-rating="{{ cleaner.rating if cleaner.rating is not none else 'Not available' }}" data-reviews="{{ cleaner.review_count }}">
                 <div>
+                  {% if cleaner.photo_url %}<img src="{{ cleaner.photo_url }}" alt="{{ cleaner.name }}" width="80" height="80" loading="lazy" referrerpolicy="no-referrer" style="object-fit:cover;border-radius:10px">{% endif %}
                   <h3>{{ cleaner.name }}</h3>
                   <p class="address">{{ cleaner.address }}</p>
-                  {% if cleaner.phone %}<p class="details">{{ cleaner.phone }}</p>{% endif %}
-                  <div class="badges"><span class="badge">{{ cleaner.provider_label }}</span><span class="badge price">{{ cleaner.price_label }}</span>{% if cleaner.availability_label %}<span class="badge">{{ cleaner.availability_label }}</span>{% endif %}{% if cleaner.verified_label %}<span class="badge verified">✓ {{ cleaner.verified_label }}</span>{% endif %}{% if cleaner.response_label %}<span class="badge">{{ cleaner.response_label }}</span>{% endif %}{% if cleaner.languages_label %}<span class="badge">{{ cleaner.languages_label }}</span>{% endif %}{% if cleaner.same_day %}<span class="badge">Same-day possible</span>{% endif %}</div>
+                  {% if cleaner.service_labels %}<p class="details">{{ cleaner.service_labels|join(' · ') }}</p>{% endif %}
+                  {% if cleaner.phone %}<p class="details"><a href="tel:{{ cleaner.phone }}">{{ cleaner.phone }}</a></p>{% endif %}
+                  <div class="badges"><span class="badge">{{ cleaner.provider_label }}</span><span class="badge price">{{ cleaner.price_label }}</span>{% if cleaner.availability_label %}<span class="badge">{{ cleaner.availability_label }}</span>{% endif %}{% if cleaner.verified_label %}<span class="badge verified">✓ {{ cleaner.verified_label }}</span>{% endif %}{% for badge in cleaner.verification_badges %}<span class="badge verified">{{ badge }}</span>{% endfor %}{% if cleaner.distance is defined %}<span class="badge">About {{ "%.1f"|format(cleaner.distance) }} {{ "km" if country == "CA" else "mi" }} away</span>{% endif %}{% if cleaner.response_label %}<span class="badge">{{ cleaner.response_label }}</span>{% endif %}{% if cleaner.languages_label %}<span class="badge">{{ cleaner.languages_label }}</span>{% endif %}{% if cleaner.same_day %}<span class="badge">Same-day possible</span>{% endif %}</div>
                   {% if cleaner.rating is not none %}<div class="rating"><strong>★ {{ cleaner.rating }}</strong><span>{{ cleaner.review_count }} {{ 'Google' if cleaner.source == 'google' else 'verified customer' }} reviews</span></div>{% endif %}
                 </div>
                 <div class="actions">
                   <button class="favorite" type="button" data-favorite-id="{{ cleaner.place_id }}" aria-pressed="false">☆ Save</button>
-                  <label class="compare-toggle"><input class="compare-checkbox" type="checkbox"> Compare</label>
-                  {% if cleaner.website %}<a href="{{ cleaner.website }}" target="_blank" rel="noopener noreferrer">Website</a>{% endif %}
-                  {% if cleaner.source == 'google' %}<a class="maps" href="{{ cleaner.maps_url }}" target="_blank" rel="noopener noreferrer">View on Google Maps</a>{% else %}<a class="maps" href="{{ cleaner.maps_url }}">View profile</a>{% endif %}
+                  {% if cleaner.source == 'platform' %}<label class="compare-toggle"><input class="compare-checkbox" type="checkbox"> Select to compare or request a quote</label>{% endif %}
+                  {% if cleaner.website %}<a href="{{ cleaner.website }}" target="_blank" rel="noopener noreferrer">{{ "Contact directly" if cleaner.source == "google" else "Website" }}</a>{% endif %}
+                  {% if cleaner.source == 'google' %}<a class="maps" href="{{ cleaner.maps_url }}" target="_blank" rel="noopener noreferrer">View on Google Maps</a>{% else %}<a class="maps" href="{{ cleaner.maps_url }}">View profile</a> <a href="{{ url_for('request_multiple_quotes', business=cleaner.business_id) }}">Request a quote</a>{% endif %}
                 </div>
               </article>
             {% endfor %}
           </div>
-          <div class="compare-bar" hidden><span><strong class="compare-count">0</strong> selected · choose up to 3</span><div class="compare-actions"><a class="quote-selected" href="/request-quotes" hidden>Request quotes</a><button class="open-comparison" type="button" disabled>Compare companies</button></div></div>
-        {% else %}<p class="empty">No cleaning companies were found. Try a nearby city or a broader service.</p>{% endif %}
+          {% elif source == 'platform' %}
+          <p class="empty">No registered cleaners match this search. Try a nearby city or postal code, or change the service.</p>
+          {% endif %}
+          {% endfor %}
+          <div class="compare-bar" hidden><span><strong class="compare-count">0</strong> selected · choose up to 3</span><div class="compare-actions"><a class="quote-selected" href="/request-quotes" hidden>Request quotes</a><button class="open-comparison" type="button" disabled>Compare cleaners</button></div></div>
+        {% else %}<p class="empty">No registered cleaners match this search. Try a nearby city or postal code, or change the service.</p>{% endif %}
       {% endif %}
 
-      <section class="claim"><div><h2>Own a cleaning business?</h2><p>Create your workspace now. Claiming and enhanced directory profiles are coming next.</p></div><a class="button" href="/register">Join the platform</a></section>
     </main>
-    <footer>Google Maps ratings are supplied by Google Maps and are not a Get Cleaning Quote score. Businesses have not necessarily been verified by Get Cleaning Quote.</footer>
+    <footer>Google Maps ratings are supplied by Google Maps and are not a Cleaning Market score. Businesses have not necessarily been verified by Cleaning Market. <a href="/#feedback">{{ tr('Feedback','Comentarios') }}</a></footer>
   </div>
   <dialog id="comparison-dialog">
     <div class="compare-dialog">
-      <header><h2>Compare cleaning companies</h2><form method="dialog"><button class="close-dialog" type="submit">Close</button></form></header>
+      <header><h2>Compare cleaners</h2><form method="dialog"><button class="close-dialog" type="submit">Close</button></form></header>
       <div class="compare-table-wrap"><table class="compare-table"><thead id="compare-head"></thead><tbody id="compare-body"></tbody></table></div>
     </div>
   </dialog>
@@ -196,7 +206,7 @@
       });
       head.appendChild(headerRow);
 
-      [['Type', 'provider'], ['Price', 'price'], ['Location', 'address'], ['Google rating', 'rating'], ['Google reviews', 'reviews']].forEach(([label, key]) => {
+      [['Type', 'provider'], ['Price', 'price'], ['Location', 'address'], ['Customer rating', 'rating'], ['Platform reviews', 'reviews']].forEach(([label, key]) => {
         const row = document.createElement('tr');
         const labelCell = document.createElement('th');
         labelCell.textContent = label;
@@ -217,7 +227,7 @@
       button.disabled = true;
       button.classList.add('is-loading');
       button.querySelector('.search-button-text').textContent = 'Finding cleaners…';
-      status.textContent = 'Searching for local cleaning companies.';
+      status.textContent = 'Searching for local cleaners.';
     });
   </script>
 </body>

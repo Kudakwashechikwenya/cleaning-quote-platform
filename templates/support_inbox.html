@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Support Inbox | Cleaning Market</title>
+  <style>
+    body { margin:2rem auto; max-width:62rem; padding:0 1rem; font:1rem/1.5 system-ui; background:#f5f8f4; color:#17352b; }
+    main { display:grid; grid-template-columns:minmax(10rem,1fr) minmax(0,3fr); gap:1rem; }
+    aside, section { background:white; padding:1rem; border:1px solid #d7e2da; border-radius:.6rem; }
+    a { color:#176e4e; } li { margin:.5rem 0; }
+    textarea { box-sizing:border-box; width:100%; font:inherit; }
+    button { margin-top:.5rem; padding:.5rem; font:inherit; cursor:pointer; }
+    #conversation { white-space:pre-wrap; overflow-wrap:anywhere; max-height:55vh; overflow:auto; }
+    @media(max-width:600px) { main { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <a href="{{ url_for('dashboard') }}">Dashboard</a>
+  <h1>Support Inbox</h1>
+  <main>
+    <aside><h2>Conversations</h2>
+      <ul id="support-chats">{% for item in chats %}
+        <li><a href="{{ url_for('support_inbox', chat=item.token) }}"{% if chat and chat.token == item.token %} aria-current="page"{% endif %}>{{ 'Human support' if item.mode == 'human' else 'AI chat' }} · {{ item.token[:8] }}</a></li>
+      {% else %}<li>No conversations yet.</li>{% endfor %}</ul>
+    </aside>
+    <section>
+      {% if chat %}
+        <h2>Conversation</h2>
+        <p id="support-mode">{{ 'Human support' if chat.mode == 'human' else 'AI answering' }}</p>
+        <div id="conversation" role="log"></div>
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="chat" value="{{ chat.token }}">
+          <label for="reply">Reply</label>
+          <textarea id="reply" name="message" rows="3" maxlength="1000"></textarea>
+          <button type="submit">Send reply and take over</button>
+          <button type="submit" name="action" value="takeover">Take over</button>
+        </form>
+        <script id="initial-messages" type="application/json">{{ chat.messages|tojson }}</script>
+      {% else %}
+        <p>Select a conversation to read messages or take over from AI.</p>
+      {% endif %}
+    </section>
+  </main>
+  <script src="{{ url_for('static', filename='support-inbox.js') }}" defer></script>
+</body>
+</html>

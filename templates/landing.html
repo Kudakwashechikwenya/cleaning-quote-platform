@@ -5,20 +5,23 @@
   <meta charset="utf-8">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Find and compare local cleaning companies | Get Cleaning Quote</title>
-  <meta name="description" content="Find and compare local cleaning companies, or create a simple quote workspace for your cleaning business.">
-  <link rel="canonical" href="https://getcleaningquote.co/">
+  {% set page_title = 'For cleaners' if cleaner_landing else 'Find and compare local cleaners' %}
+  {% set page_description = 'Create a cleaner profile and manage customer quote requests.' if cleaner_landing else 'Find local independent cleaners and cleaning companies, compare profiles, and request quotes.' %}
+  {% set page_url = 'https://getcleaningquote.co/for-cleaners' if cleaner_landing else 'https://getcleaningquote.co/' %}
+  <title>{{ page_title }} | Cleaning Market</title>
+  <meta name="description" content="{{ page_description }}">
+  <link rel="canonical" href="{{ page_url }}">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Get Cleaning Quote">
-  <meta property="og:title" content="Find and compare local cleaning companies">
-  <meta property="og:description" content="Search local cleaners by location and service, compare business details, and choose who to contact.">
-  <meta property="og:url" content="https://getcleaningquote.co/">
+  <meta property="og:site_name" content="Cleaning Market">
+  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:description" content="{{ page_description }}">
+  <meta property="og:url" content="{{ page_url }}">
   <meta name="twitter:card" content="summary">
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "WebSite",
-      "name": "Get Cleaning Quote",
+      "name": "Cleaning Market",
       "url": "https://getcleaningquote.co/",
       "description": "A directory for finding local cleaning companies and a quote workflow for independent cleaning businesses."
     }
@@ -44,7 +47,7 @@
     .hero { padding:66px 0 58px; text-align:center; }
     h1 { max-width:820px; margin:14px auto 18px; font-size:clamp(2.8rem,6vw,5.2rem); line-height:1; letter-spacing:-.055em; }
     .lead { max-width:650px; margin:0 auto; color:var(--body); font-size:1.08rem; line-height:1.6; }
-    .cleaner-search { display:grid; grid-template-columns:1.35fr 1fr auto; gap:10px; max-width:860px; margin:30px auto 0; padding:14px; border:1px solid var(--line); border-radius:11px; background:white; box-shadow:0 18px 45px rgba(23,53,43,.09); }
+    .cleaner-search { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) auto; gap:10px; max-width:860px; margin:30px auto 0; padding:14px; border:1px solid var(--line); border-radius:11px; background:white; box-shadow:0 18px 45px rgba(23,53,43,.09); }
     .cleaner-search input,.cleaner-search select { width:100%; min-height:48px; padding:0 13px; border:1px solid #c7d6cb; border-radius:6px; background:white; color:var(--ink); font:inherit; }
     .search-button[disabled] { opacity:.78; cursor:wait; }
     .spinner { display:none; width:16px; height:16px; margin-right:8px; border:2px solid rgba(255,255,255,.45); border-top-color:white; border-radius:50%; animation:spin .7s linear infinite; }
@@ -103,31 +106,32 @@
 <body>
   <div class="shell">
     <nav>
-      <a class="brand" href="/"><span class="brand-mark">GCQ</span><span>Get Cleaning Quote</span></a>
-      <div class="nav-links"><a href="/cleaners">{{ tr('Find cleaners','Buscar limpiadores') }}</a><a href="#for-businesses">{{ tr('For cleaning businesses','Para negocios de limpieza') }}</a><button class="feedback-trigger" type="button">{{ tr('Feedback','Comentarios') }}</button><a href="/login">{{ tr('Log in','Ingresar') }}</a><a href="/language/{{ 'es' if ui_language == 'en' else 'en' }}?next=/">{{ 'ES' if ui_language == 'en' else 'EN' }}</a></div>
+      <a class="brand" href="/">Cleaning Market</a>
+      <div class="nav-links">
+        {% if cleaner_landing %}<a href="/">{{ tr('Find a cleaner','Buscar un profesional') }}</a>
+        {% else %}<a id="for-businesses" href="/for-cleaners">{{ tr('For cleaners','Para profesionales de limpieza') }}</a>{% endif %}
+        <a href="/language/{{ 'es' if ui_language == 'en' else 'en' }}?next={{ request.path }}">{{ 'ES' if ui_language == 'en' else 'EN' }}</a>
+      </div>
     </nav>
 
+    {% if not cleaner_landing %}
     <main>
       <section class="hero">
-        <h1>{{ tr('Find and compare local cleaning companies.','Encuentra y compara servicios de limpieza locales.') }}</h1>
-        <p class="lead">{{ tr('Search by location and service, compare current Google ratings and business details, then choose who you want to contact.','Busca por ubicación y servicio, compara calificaciones de Google e información del negocio y elige a quién contactar.') }}</p>
+        <h1>{{ tr('Find and compare local cleaners.','Encuentra y compara profesionales de limpieza locales.') }}</h1>
+        <p class="lead"><strong>{{ tr('Cleaning Market is free to use.','Usar Cleaning Market es gratis.') }}</strong> {{ tr('Find and compare local cleaners and request quotes for free. You pay your cleaner for the services you book.','Encuentra y compara profesionales de limpieza locales y solicita cotizaciones gratis. Paga al profesional por los servicios que reserves.') }}</p>
         <form class="cleaner-search" action="/cleaners" method="get" data-search-form>
-          <input name="location" maxlength="120" placeholder="City or ZIP code" aria-label="City or ZIP code" required>
+          <select name="country" aria-label="Country"><option value="US">United States</option><option value="CA">Canada</option></select>
+          <input name="location" maxlength="120" placeholder="City or postal code" aria-label="City or postal code" required>
           <select name="service" aria-label="Cleaning service"><option value="home">House cleaning</option><option value="apartment">Apartment cleaning</option><option value="office">Office cleaning</option><option value="airbnb">Airbnb cleaning</option><option value="move-out">Move-out cleaning</option></select>
           <button class="button search-button" type="submit"><span class="spinner" aria-hidden="true"></span><span class="search-button-text">{{ tr('Find cleaners','Buscar limpiadores') }}</span></button>
           <span class="search-status" role="status" aria-live="polite" hidden></span>
         </form>
-        <p class="search-note">Compare up to three companies side by side. <button class="comparison-help" type="button">How comparison works</button></p>
+        <p class="search-note">Compare up to three cleaners side by side. <button class="comparison-help" type="button">How comparison works</button></p>
+        {% if quote_drafting_enabled %}<p class="search-note">{{ tr('Draft your cleaning request with AI in the quote form.', 'Redacta tu solicitud de limpieza con IA en el formulario.') }}</p>{% endif %}
       </section>
     </main>
   </div>
-
-  <div class="benefits-wrap">
-    <div class="shell benefits">
-      <div class="benefit"><strong>Search locally</strong><span>Find companies by city or ZIP code.</span></div>
-      <div class="benefit"><strong>Compare clearly</strong><span>Review ratings and business information together.</span></div>
-      <div class="benefit"><strong>Contact directly</strong><span>Visit the company website or Google listing.</span></div>
-    </div>
+  {% else %}
   </div>
 
   <main class="shell">
@@ -135,13 +139,14 @@
       <div class="business-copy">
         <div class="eyebrow">For independent cleaners</div>
         <h2>{{ tr('Own a cleaning business? Get better quote requests and send proposals faster.','¿Tienes un negocio de limpieza? Recibe mejores solicitudes y envía propuestas más rápido.') }}</h2>
-        <p>Create your customer quote page, set starting prices, collect complete job details, and manage proposals from one private workspace.</p>
-        <div class="business-actions"><a class="button" href="/register">Start your free pilot</a><a class="button secondary" href="/login">Owner login</a></div>
+        <p><strong>{{ tr('Free for cleaners','Gratis para profesionales de limpieza') }}</strong> · {{ tr('Create a profile, receive quote requests, and send proposals.','Crea un perfil, recibe solicitudes y envía cotizaciones.') }}</p>
+        <div class="business-actions"><a class="button" href="/register">{{ tr('Create a profile','Crea un perfil') }}</a><a class="button secondary" href="/login">{{ tr('Sign in','Iniciar sesión') }}</a></div>
       </div>
       <div class="business-card"><h3>One simple workflow</h3><ul><li>Your own customer quote page</li><li>Custom starting-price rules</li><li>Complete requests in one dashboard</li><li>Editable proposals and response tracking</li></ul></div>
     </section>
 
   </main>
+  {% endif %}
 
   <dialog class="feedback-dialog" id="feedback-dialog">
     <div class="feedback-dialog-inner">
@@ -163,12 +168,12 @@
   <dialog class="comparison-dialog" id="comparison-help-dialog">
     <div class="comparison-dialog-inner">
       <header><h2>How comparison works</h2><button class="dialog-close comparison-close" type="button" aria-label="Close comparison explanation">×</button></header>
-      <ol class="comparison-steps"><li>Search for cleaners by city, ZIP code, and service.</li><li>Select “Compare” on two or three company results.</li><li>Review their locations, Google ratings, and review counts side by side.</li></ol>
+      <ol class="comparison-steps"><li>Search for cleaners by city, postal code, and service.</li><li>Select up to three Cleaning Market profiles.</li><li>Compare profiles or request quotes from the cleaners you select.</li></ol>
     </div>
   </dialog>
 
   <div class="shell">
-    <footer><div>Get Cleaning Quote · DFW</div><div><a href="/cleaners">Find cleaners</a><a href="/register">For businesses</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer>
+    <footer><div>Cleaning Market · United States and Canada</div><div><button class="feedback-trigger" type="button">{{ tr('Feedback','Comentarios') }}</button><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer>
   </div>
   <script>
     const feedbackDialog = document.querySelector('#feedback-dialog');
@@ -176,10 +181,10 @@
     document.querySelector('.feedback-trigger').addEventListener('click', () => feedbackDialog.showModal());
     document.querySelector('.dialog-close').addEventListener('click', () => feedbackDialog.close());
     feedbackDialog.addEventListener('click', event => { if (event.target === feedbackDialog) feedbackDialog.close(); });
-    document.querySelector('.comparison-help').addEventListener('click', () => comparisonDialog.showModal());
+    document.querySelector('.comparison-help')?.addEventListener('click', () => comparisonDialog.showModal());
     document.querySelector('.comparison-close').addEventListener('click', () => comparisonDialog.close());
     comparisonDialog.addEventListener('click', event => { if (event.target === comparisonDialog) comparisonDialog.close(); });
-    document.querySelector('[data-search-form]').addEventListener('submit', event => {
+    document.querySelector('[data-search-form]')?.addEventListener('submit', event => {
       const button = event.currentTarget.querySelector('.search-button');
       const status = event.currentTarget.querySelector('.search-status');
       button.disabled = true;
@@ -190,5 +195,6 @@
     {% if feedback_sent or feedback_error %}feedbackDialog.showModal();{% endif %}
     if (window.location.hash === '#feedback') feedbackDialog.showModal();
   </script>
+  {% include '_support_chat.html' %}
 </body>
 </html>

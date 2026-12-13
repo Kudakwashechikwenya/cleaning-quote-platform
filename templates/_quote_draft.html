@@ -1,0 +1,8 @@
+{% if quote_drafting_enabled %}
+  <div>
+    <button type="button" data-quote-draft="{{ url_for('draft_quote_request') }}">Draft with AI</button>
+    <small>Ollama Cloud processes the notes you choose to draft. Leave out private details and access codes.</small>
+    <p data-draft-status role="status"></p>
+  </div>
+  <script src="{{ url_for('static', filename='quote-draft.js') }}" defer></script>
+{% endif %}
