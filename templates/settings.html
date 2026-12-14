@@ -47,7 +47,7 @@
     <div class="card">
       <h1>{{ tr('Account settings','Configuración de la cuenta') }}</h1>
       <p class="muted">{{ tr('Manage your public profile, pricing, and login.','Administra tu perfil público, precios e inicio de sesión.') }}</p>
-      <p><a href="/q/{{ business.slug }}">{{ tr('View customer page','Ver página del cliente') }}</a></p>
+      <p><a href="/q/{{ business.slug }}">{{ tr('View your listing','Ver tu perfil público') }}</a></p>
       {% if updated %}<p class="success">{{ tr('Settings updated successfully.','La configuración se actualizó correctamente.') }}</p>{% endif %}
       {% if error %}<p class="error">{{ error }}</p>{% endif %}
       <form method="post">

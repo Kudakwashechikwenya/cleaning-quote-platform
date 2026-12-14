@@ -16,7 +16,23 @@
   <main>
     <a href="{{ url_for('dashboard') }}">Back to dashboard</a>
     <h1>Site activity</h1>
-    <p>Last 30 days (UTC). Daily browser visits are estimated from the session cookie.</p>
+    <nav aria-label="Report period">
+      <a href="?days=7">Last 7 days</a> · <a href="?days=30">Last 30 days</a>
+    </nav>
+    <p>Last {{ days }} days (UTC). Browser visits are estimated once per cookie per day. Signed-in owner activity is labeled “Owner”. Signed-out owner visits can appear as visitor traffic.</p>
+    {% for group, counts in breakdowns.items() %}
+      <h2>{{ group }}</h2>
+      <table>
+        <thead><tr><th scope="col">Activity</th><th scope="col">Count</th></tr></thead>
+        <tbody>
+          {% for label, count in counts %}
+            <tr><td>{{ label }}</td><td>{{ count }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endfor %}
+    <h2>Daily activity</h2>
+    <p>Earlier totals labeled “Daily browser visits” or “Page views” may include owner visits and automated requests. Traffic breakdowns start when the updated tracking is deployed.</p>
     {% if rows %}
       <table>
         <thead><tr><th scope="col">Date</th><th scope="col">Activity</th><th scope="col">Count</th></tr></thead>

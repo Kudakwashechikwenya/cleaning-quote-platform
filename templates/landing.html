@@ -109,7 +109,7 @@
       <a class="brand" href="/">Cleaning Market</a>
       <div class="nav-links">
         {% if cleaner_landing %}<a href="/">{{ tr('Find a cleaner','Buscar un profesional') }}</a>
-        {% else %}<a id="for-businesses" href="/for-cleaners">{{ tr('For cleaners','Para profesionales de limpieza') }}</a>{% endif %}
+        {% else %}<a id="for-businesses" href="/for-cleaners">{{ tr('For cleaning businesses','Para negocios de limpieza') }}</a>{% endif %}
         <a href="/language/{{ 'es' if ui_language == 'en' else 'en' }}?next={{ request.path }}">{{ 'ES' if ui_language == 'en' else 'EN' }}</a>
       </div>
     </nav>

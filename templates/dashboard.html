@@ -43,7 +43,7 @@
         {% if developer %}<a href="{{ url_for('support_inbox') }}">Support Inbox</a>{% endif %}
         {% if developer_verification_required %}<a href="{{ url_for('activity_dashboard') }}">Site activity</a>{% endif %}
         {% if developer_verification_required and not developer %}<a href="{{ url_for('developer_verify') }}">Verify developer access</a>{% endif %}
-        <a href="/q/{{ business.slug }}">{{ tr('View customer page','Ver página del cliente') }}</a>
+        <a href="/q/{{ business.slug }}">{{ tr('View your listing','Ver tu perfil público') }}</a>
         <a href="/settings">{{ tr('Settings','Configuración') }}</a>
         <form action="/logout" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="logout" type="submit">{{ tr('Log out','Cerrar sesión') }}</button></form>
       </div>

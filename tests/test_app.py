@@ -42,7 +42,7 @@ class QuotePlatformTests(unittest.TestCase):
     def test_site_activity_counts_visits_and_chat_without_exposing_messages(self):
         visitor = app.test_client()
         for _ in range(2):
-            page = visitor.get("/")
+            page = visitor.get("/", headers={"User-Agent": "Mozilla/5.0 Chrome/120.0"})
             self.assertEqual(page.status_code, 200)
             self.assertIn(b"googletagmanager", page.data)
             self.assertIn("https://www.googletagmanager.com", page.headers["Content-Security-Policy"])
@@ -57,12 +57,35 @@ class QuotePlatformTests(unittest.TestCase):
             self.assertEqual(report.headers["Cache-Control"], "no-store")
             self.assertNotIn(b"googletagmanager", report.data)
             self.assertNotIn(b"Private test text", report.data)
+            self.assertIn(b"Landing pages", report.data)
         with get_connection() as connection:
             totals = {row["event"]: row["total"] for row in connection.execute(
                 "SELECT event, total FROM activity_totals"
             ).fetchall()}
-        self.assertEqual(totals, {"Page views: Home": 2, "Daily browser visits": 1,
+        self.assertEqual(totals, {"Browser page views: Home": 2, "Estimated browser visits": 1,
+                                  "Landing pages | Home": 1, "Traffic sources | Direct or unknown": 1,
+                                  "Devices | Desktop or other": 1,
                                   "Chat messages sent": 2, "Ollama replies": 1, "Ollama unavailable": 1})
+
+    def test_activity_distinguishes_owner_traffic_and_filters_known_automated_clients(self):
+        with patch.dict(os.environ, {"DEVELOPER_EMAIL": "demo@clean.co"}):
+            self.client.get("/", headers={"User-Agent": "Mozilla/5.0 Chrome/120.0"})
+            visitor = app.test_client()
+            visitor.get("/", headers={"User-Agent": "Go-http-client/2.0"})
+            visitor.get("/for-cleaners", headers={
+                "User-Agent": "Mozilla/5.0 iPhone Mobile", "Referer": "https://www.google.com/search?q=private",
+            })
+            visitor.get("/", headers={"User-Agent": "Mozilla/5.0 iPhone Mobile"})
+            report = self.client.get("/developer/activity?days=7")
+        self.assertIn(b"Owner: Landing pages", report.data)
+        self.assertIn(b"For Cleaners \xe2\x86\x92 Home", report.data)
+        self.assertIn(b">Google<", report.data)
+        self.assertNotIn(b"q=private", report.data)
+        with get_connection() as connection:
+            total = connection.execute(
+                "SELECT total FROM activity_totals WHERE event = 'Browser page views: Home'"
+            ).fetchone()["total"]
+        self.assertEqual(total, 1)
 
     @patch.dict(os.environ, {"SUPPORT_HUMAN_HANDOFF": "true"})
     def test_support_chat_handoff_and_private_inbox(self):
@@ -262,7 +285,7 @@ class QuotePlatformTests(unittest.TestCase):
         self.assertIn(b"Select up to three Cleaning Market profiles", response.data)
         self.assertIn(b"Finding cleaners\xe2\x80\xa6", response.data)
         self.assertIn(b">Find a cleaner</a>", provider_page.data)
-        self.assertIn(b">For cleaners</a>", response.data)
+        self.assertIn(b">For cleaning businesses</a>", response.data)
         self.assertIn(b">Feedback</button>", response.data)
         self.assertIn(b">Sign in</a>", provider_page.data)
 

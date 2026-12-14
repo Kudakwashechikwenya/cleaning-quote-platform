@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ business.name if business else 'Clean Co.' }} | Home cleaning</title>
+  <title>{{ business.name }} | Cleaning Market</title>
   <meta name="description" content="Request a cleaning quote from {{ business.name if business else 'this cleaning business' }}.">
   <link rel="canonical" href="https://getcleaningquote.co/q/{{ business.slug }}">
   <style>
@@ -14,34 +14,17 @@
     .shell { max-width: 1160px; margin: 0 auto; padding: 22px 28px; }
     nav { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
     .brand { font: 700 1.35rem Georgia, serif; letter-spacing: -.02em; }
-    .brand span { color: var(--green); }
+    .brand { color: var(--ink); text-decoration: none; }
     .nav-links { display: flex; align-items: center; gap: 20px; }
     .nav-links a, .text-link { color: var(--ink); font-size: .82rem; font-weight: 700; text-decoration: none; }
     .nav-links .nav-button { padding: 10px 14px; border-radius: 4px; background: var(--green); color: white; }
-    .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, .84fr); gap: 70px; align-items: center; min-height: 650px; padding: 70px 0 50px; }
     .eyebrow { color: var(--green); font-size: .72rem; font-weight: 800; letter-spacing: .15em; text-transform: uppercase; }
     h1 { max-width: 660px; margin: 18px 0 20px; font: 700 clamp(3.2rem, 6vw, 6.1rem)/.92 Georgia, serif; letter-spacing: -.055em; }
-    .lead { max-width: 535px; color: var(--muted); font-size: 1.1rem; line-height: 1.65; }
-    .hero-actions { display: flex; align-items: center; gap: 20px; margin-top: 28px; }
     .primary { display: inline-block; padding: 14px 19px; border-radius: 4px; background: var(--green); color: white; font-weight: 800; text-decoration: none; }
     .text-link { color: var(--green); }
-    .trust-row { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 34px; padding-top: 20px; border-top: 1px solid var(--line); }
-    .trust-item { color: var(--muted); font-size: .78rem; font-weight: 700; }
-    .trust-item strong { display: block; margin-bottom: 4px; color: var(--ink); font: 700 1.25rem Georgia, serif; }
-    .hero-visual { position: relative; min-height: 530px; }
-    .hero-photo { overflow:hidden; height: 480px; border-radius: 8px; box-shadow: 18px 18px 0 var(--mint); }
-    .hero-photo.default-photo { background: linear-gradient(180deg, transparent 50%, #123e2d88), url('https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1000&q=85') center/cover; }
-    .hero-photo img { width:100%; height:100%; object-fit:cover; }
-    .photo-thumbnails { position:absolute; left:-18px; bottom:5px; display:flex; gap:8px; }
-    .photo-thumbnails img { width:78px; height:78px; border:4px solid white; border-radius:7px; background:white; object-fit:cover; box-shadow:0 8px 25px #172d2530; }
-    .photo-caption { position: absolute; right: -18px; bottom: 22px; max-width: 210px; padding: 17px; border-radius: 5px; background: var(--white); box-shadow: 0 14px 35px #172d2520; font-size: .82rem; line-height: 1.45; }
     .stars { color: var(--yellow); letter-spacing: .1em; }
-    .caption-name { display: block; margin-top: 9px; color: var(--muted); font-size: .72rem; font-weight: 700; }
-    .profile-contact { display:flex; flex-wrap:wrap; gap:14px; margin-top:16px; }
-    .profile-contact a { color:var(--green); font-size:.86rem; font-weight:800; text-decoration:none; }
     .marketplace-links { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:13px; color:var(--muted); font-size:.76rem; }
     .marketplace-links a { padding:6px 9px; border:1px solid var(--line); border-radius:4px; background:white; color:var(--green); font-weight:800; text-decoration:none; }
-    .availability { display:inline-block; margin-bottom:8px; padding:6px 9px; border-radius:4px; background:var(--mint); color:var(--green); font-size:.72rem; font-weight:800; }
     .services { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 38px 0 60px; border-top: 1px solid var(--line); }
     .service-intro { grid-row: span 2; padding-right: 25px; }
     h2 { margin: 8px 0 10px; font: 700 2.15rem/1 Georgia, serif; letter-spacing: -.03em; }
@@ -67,8 +50,8 @@
     .consent { display: grid; grid-template-columns: auto 1fr; gap: 9px; align-items: start; color: var(--muted); font-size: .78rem; line-height: 1.4; }
     .consent input { width: auto; margin-top: 2px; }
     footer { display: flex; justify-content: space-between; gap: 20px; padding: 22px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: .75rem; }
-    @media (max-width: 800px) { .shell { padding: 18px 20px; } .nav-links a:not(.nav-button) { display: none; } .hero, .quote-section { grid-template-columns: 1fr; gap: 34px; padding-top: 55px; } .hero-visual { min-height: 400px; } .hero-photo { height: 370px; } .photo-caption { right: 8px; } .services { grid-template-columns: 1fr; } .service-intro { grid-row: auto; padding-right: 0; } .quote-copy { position: static; } }
-    @media (max-width: 480px) { h1 { font-size: 3.45rem; } .hero-actions { align-items: flex-start; flex-direction: column; } .row { grid-template-columns: 1fr; } .panel { padding: 22px; } footer { align-items: flex-start; flex-direction: column; } }
+    @media (max-width: 800px) { .shell { padding: 18px 20px; } .nav-links { flex-wrap: wrap; justify-content: flex-end; gap: 10px; } .quote-section { grid-template-columns: 1fr; gap: 34px; padding-top: 35px; } .services { grid-template-columns: 1fr; } .service-intro { grid-row: auto; padding-right: 0; } .quote-copy { position: static; } }
+    @media (max-width: 480px) { .row { grid-template-columns: 1fr; } .panel { padding: 22px; } footer { align-items: flex-start; flex-direction: column; } }
     .profile-header { display:grid; grid-template-columns:minmax(0, 20rem) minmax(0, 1fr); align-items:center; gap:clamp(1.5rem, 5vw, 4rem); padding:clamp(2rem, 6vw, 4rem) 0; border-bottom:1px solid var(--line); }
     .profile-portrait { width:100%; aspect-ratio:1; border-radius:1rem; object-fit:cover; display:block; background:var(--mint); }
     .profile-initial { display:grid; place-items:center; color:var(--green); font-size:clamp(3rem, 9vw, 6rem); font-weight:700; }
@@ -86,12 +69,15 @@
 <body>
   <div class="shell">
     <nav>
-      <div class="brand">{{ business.name if business else 'Cleaning Market' }}</div>
-      <div class="nav-links"><a href="#services">{{ tr('Services','Servicios') }}</a><a href="#quote">{{ tr('How it works','Cómo funciona') }}</a><a href="/login">{{ tr('Owner login','Acceso del propietario') }}</a><a href="/language/{{ 'es' if ui_language == 'en' else 'en' }}?next={{ request.path }}">{{ 'ES' if ui_language == 'en' else 'EN' }}</a><a class="nav-button" href="/register">{{ tr('For cleaning businesses','Para negocios de limpieza') }}</a></div>
+      <a class="brand" href="/">Cleaning Market</a>
+      <div class="nav-links">
+        <a href="/">{{ tr('Find cleaners','Buscar profesionales') }}</a>
+        <a href="/language/{{ 'es' if ui_language == 'en' else 'en' }}?next={{ request.path }}">{{ 'ES' if ui_language == 'en' else 'EN' }}</a>
+        <a class="nav-button" href="/for-cleaners">{{ tr('For cleaning businesses','Para negocios de limpieza') }}</a>
+      </div>
     </nav>
 
     <main>
-      {% if profile.provider_type == 'independent' %}
       <section class="profile-header" aria-labelledby="cleaner-name">
         {% if 'profile' in photo_slots %}
           <img class="profile-portrait" src="{{ url_for('public_profile_photo', business_id=business.id, slot='profile') }}" alt="{{ business.name }}">
@@ -101,7 +87,7 @@
           <div class="profile-portrait profile-initial" aria-hidden="true">{{ business.name[:1]|upper }}</div>
         {% endif %}
         <div>
-          <div class="eyebrow">{{ tr('Independent cleaner','Profesional de limpieza independiente') }}</div>
+          <div class="eyebrow">{{ tr('Independent cleaner','Profesional de limpieza independiente') if profile.provider_type == 'independent' else tr('Cleaning company','Empresa de limpieza') }}</div>
           <h1 id="cleaner-name">{{ business.name }}</h1>
           <p class="profile-area">{% if profile.service_areas %}{{ profile.service_areas }}{% else %}{{ tr('Ask about your area','Consulta si trabaja en tu zona') }}{% endif %}</p>
           {% if business.email_verified %}<p>{{ tr('Email verified','Correo verificado') }}</p>{% endif %}{% for badge in verification_badges %}<p>{{ badge }}</p>{% endfor %}
@@ -119,25 +105,9 @@
         {% if profile.website_url %}<a href="{{ profile.website_url }}" rel="noopener noreferrer">{{ tr('Visit website','Visitar sitio web') }}</a>{% endif %}
         {% if profile.marketplace_links %}<div class="marketplace-links">{% for source, url in profile.marketplace_links.items() %}<a href="{{ url }}" rel="nofollow noopener noreferrer">{{ marketplace_options[source] }}</a>{% endfor %}</div>{% endif %}
       </section>
-      {% else %}
-      <section class="hero">
-        <div>
-          <div class="eyebrow">{{ provider_type_options.get(profile.provider_type, 'Cleaning provider') }}{% if profile.service_areas %} · {{ profile.service_areas }}{% endif %}</div>
-          <h1>Your home, back to feeling like home.</h1>
-          <p class="lead">{{ profile.description or 'Thoughtful, dependable cleaning for busy homes, short-term rentals, and small offices. Tell us what needs doing and get a clear estimate in minutes.' }}</p>
-          <div class="hero-actions"><a class="primary" href="#quote">Get a free estimate</a><a class="text-link" href="#services">Explore services →</a></div>
-          <div class="trust-row">{% if profile.provider_type == 'independent' and profile.hourly_rate %}<div class="trust-item"><strong>${{ profile.hourly_rate }}/hour {{ "CAD" if profile.service_country == "CA" else "USD" }}</strong>starting hourly rate</div>{% endif %}<div class="trust-item"><strong>{{ review_summary.average or 'New' }}</strong>{{ (review_summary.count|string) ~ ' verified reviews' if review_summary.count else 'to verified reviews' }}</div><div class="trust-item"><strong>{{ response_label }}</strong>based on platform activity</div><div class="trust-item"><strong>{{ availability_options.get(profile.availability, 'Contact us') }}</strong>current availability</div></div>
-          {% if profile.languages or profile.same_day %}<p class="profile-contact">{% if profile.languages %}Languages: {{ profile.languages|join(', ') }}{% endif %}{% if profile.same_day %} · Same-day requests may be available{% endif %}</p>{% endif %}
-          {% if profile.public_phone or profile.website_url %}<div class="profile-contact">{% if profile.public_phone %}<a href="tel:{{ profile.public_phone }}">{{ profile.public_phone }}</a>{% endif %}{% if profile.website_url %}<a href="{{ profile.website_url }}" target="_blank" rel="noopener noreferrer">Visit website ↗</a>{% endif %}</div>{% endif %}
-          {% if profile.marketplace_links %}<div class="marketplace-links"><span>Also listed on</span>{% for source, url in profile.marketplace_links.items() %}<a href="{{ url }}" target="_blank" rel="nofollow noopener noreferrer">{{ marketplace_options[source] }} ↗</a>{% endfor %}</div>{% endif %}
-        </div>
-        <div class="hero-visual">{% if profile.photo_urls %}<div class="hero-photo"><img src="{{ profile.photo_urls[0] }}" alt="{{ business.name }} cleaning service" referrerpolicy="no-referrer"></div>{% if profile.photo_urls|length > 1 %}<div class="photo-thumbnails">{% for photo_url in profile.photo_urls[1:] %}<img src="{{ photo_url }}" alt="{{ business.name }} work photo" loading="lazy" referrerpolicy="no-referrer">{% endfor %}</div>{% endif %}{% else %}<div class="hero-photo default-photo"></div>{% endif %}<div class="photo-caption"><span class="availability">{{ availability_options.get(profile.availability, 'Contact for availability') }}</span>A straightforward way to request the cleaning service your space needs.<span class="caption-name">{{ business.name|upper }}</span></div></div>
-      </section>
-      {% endif %}
-
-      {% if profile.provider_type != "independent" %}{% for badge in verification_badges %}<p>{{ badge }}</p>{% endfor %}{% endif %}
-      {% set gallery_slots = photo_slots|reject('equalto', 'profile')|list if profile.provider_type == 'independent' else photo_slots %}
-      {% if gallery_slots %}
+      {% set gallery_slots = photo_slots|reject('equalto', 'profile')|list %}
+      {% set extra_photos = profile.photo_urls if 'profile' in photo_slots else profile.photo_urls[1:] %}
+      {% if gallery_slots or extra_photos %}
       <section id="provider-photos" aria-labelledby="provider-photos-title">
         <h2 id="provider-photos-title">Meet your cleaner and see what they use</h2>
         <p>Photos shared by {{ business.name }}.</p>
@@ -149,6 +119,10 @@
               loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px">
             <figcaption>{{ 'Profile or team photo' if slot == 'profile' else 'Products and equipment' }}</figcaption>
           </figure>
+          {% endfor %}
+          {% for photo in extra_photos %}
+          <img src="{{ photo }}" alt="{{ tr('Photo shared by cleaner','Foto compartida por el profesional') }}"
+            loading="lazy" referrerpolicy="no-referrer" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px">
           {% endfor %}
         </div>
       </section>

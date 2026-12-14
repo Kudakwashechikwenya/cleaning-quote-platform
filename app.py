@@ -1008,6 +1008,8 @@ def is_developer() -> bool:
 def record_activity(*events):
     day = datetime.now(timezone.utc).date().isoformat()
     try:
+        if developer_account():
+            events = tuple(f"Owner: {event}" for event in events)
         with get_connection() as connection:
             for event in events:
                 connection.execute(*database_query(
@@ -1025,13 +1027,29 @@ def record_activity(*events):
 def activity_dashboard():
     if not developer_account():
         return "Not found", 404
-    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=29)).isoformat()
+    days = {"7": 7, "30": 30}.get(request.args.get("days"), 30)
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=days - 1)).isoformat()
     with get_connection() as connection:
         rows = connection.execute(*database_query(
             """SELECT day, event, total FROM activity_totals
                WHERE day >= ? ORDER BY day DESC, event""", (cutoff,),
         )).fetchall()
-    return render_template("activity.html", rows=rows)
+    breakdowns = {}
+    daily = []
+    for row in rows:
+        group, separator, label = row["event"].partition(" | ")
+        if not separator:
+            daily.append(row)
+            prefix, separator, label = row["event"].partition("Browser page views: ")
+            if not separator:
+                continue
+            group = f"{prefix}Popular pages"
+        counts = breakdowns.setdefault(group, {})
+        counts[label] = counts.get(label, 0) + row["total"]
+    return render_template("activity.html", rows=daily, days=days, breakdowns={
+        group: sorted(counts.items(), key=lambda entry: (-entry[1], entry[0]))
+        for group, counts in sorted(breakdowns.items())
+    })
 
 
 @app.cli.command("send-activity-digest")
@@ -1050,7 +1068,9 @@ def send_activity_digest(preview):
             "SELECT event, total FROM activity_totals WHERE day = ? ORDER BY event", (day,),
         )).fetchall()
     lines = [f"Cleaning Market activity for {day} (UTC)", ""]
-    lines.extend([f"{row['event']}: {row['total']}" for row in rows] or ["No activity recorded."])
+    lines.extend([f"{row['event']}: {row['total']}" for row in rows
+                  if " | " not in row["event"] and not row["event"].startswith("Owner: ")]
+                 or ["No activity recorded."])
     lines.extend(["", "Full report: https://getcleaningquote.co/developer/activity"])
     body = "\n".join(lines)
     if preview:
@@ -2581,21 +2601,54 @@ def health():
     return jsonify({"status": "ok", "service": "Cleaning Quote Platform"})
 
 
+def activity_source():
+    if request.args.get("utm_source") == "google" and request.args.get("utm_medium") == "cpc":
+        return "Google Ads"
+    try:
+        host = (urlparse(request.referrer or "").hostname or "").lower()
+    except ValueError:
+        host = ""
+    host = host.removeprefix("www.")
+    if not host or host == request.host.split(":")[0].removeprefix("www."):
+        return "Direct or unknown"
+    for domain, name in (("google.com", "Google"), ("bing.com", "Bing"),
+                         ("facebook.com", "Facebook"), ("instagram.com", "Instagram"),
+                         ("linkedin.com", "LinkedIn"), ("duckduckgo.com", "DuckDuckGo")):
+        if host == domain or host.endswith(f".{domain}"):
+            return name
+    return "Other referral"
+
+
 @app.after_request
 def add_security_headers(response):
     public_pages = {"home": "Home", "for_cleaners": "For Cleaners",
                     "cleaner_directory": "Cleaner directory", "request_multiple_quotes": "Quote form"}
-    if request.method == "GET" and response.status_code == 200 and request.endpoint in public_pages:
+    agent = request.user_agent.string.lower()
+    browser_like = agent and not any(marker in agent for marker in (
+        "bot", "crawler", "spider", "headless", "go-http-client", "curl", "python-requests",
+    ))
+    if request.method == "GET" and response.status_code == 200 and request.endpoint in public_pages and browser_like:
         day = datetime.now(timezone.utc).date().isoformat()
-        events = [f"Page views: {public_pages[request.endpoint]}"]
+        page = public_pages[request.endpoint]
+        events = [f"Browser page views: {page}"]
         if request.endpoint == "cleaner_directory" and request.args.get("location", "").strip():
             events.append("Cleaner searches")
-        if session.get("activity_visit_day") != day:
-            events.append("Daily browser visits")
-            if record_activity(*events):
-                session["activity_visit_day"] = day
-        else:
-            record_activity(*events)
+        owner = bool(developer_account())
+        visit_key = "owner_activity_visit" if owner else "visitor_activity_visit"
+        previous_day, previous_page = session.get(visit_key, ("", ""))
+        if previous_day != day:
+            device = "Tablet" if ("ipad" in agent or "tablet" in agent) else (
+                "Mobile" if any(marker in agent for marker in ("mobile", "iphone", "android")) else "Desktop or other"
+            )
+            source = activity_source()
+            events.extend(("Estimated browser visits", f"Landing pages | {page}",
+                           f"Traffic sources | {source}", f"Devices | {device}"))
+            if request.args.get("utm_campaign") == "dfw_cleaner_search" and source == "Google Ads":
+                events.append("Campaigns | DFW cleaner search")
+        elif previous_page != page:
+            events.append(f"Page transitions | {previous_page} → {page}")
+        if record_activity(*events):
+            session[visit_key] = [day, page]
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
