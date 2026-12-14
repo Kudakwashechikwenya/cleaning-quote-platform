@@ -1223,6 +1223,11 @@ def cleaner_directory():
     )
 
 
+@app.get("/ads.txt")
+def ads_txt():
+    return Response("google.com, pub-5529010151899330, DIRECT, f08c47fec0942fa0\n", mimetype="text/plain")
+
+
 @app.get("/robots.txt")
 def robots_txt():
     body = (
