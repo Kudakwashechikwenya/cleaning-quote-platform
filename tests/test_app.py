@@ -1,4 +1,5 @@
 import os
+import re
 import unittest
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -92,6 +93,48 @@ class QuotePlatformTests(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM activity_totals").fetchone()[0], 0)
         with self.client.session_transaction() as state:
             self.assertEqual(state["quote_conversion_id"], 999)
+
+    def test_conversion_diagnostic_accepts_browser_form_over_proxied_https(self):
+        origin = "https://getcleaningquote.co"
+        path = "/developer/conversion-test"
+        client = app.test_client()
+        request_options = {
+            "base_url": origin,
+            "environ_overrides": {"wsgi.url_scheme": "http"},
+        }
+        proxy_headers = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "getcleaningquote.co"}
+        with patch.dict(app.config, {"SESSION_COOKIE_SECURE": True, "WTF_CSRF_ENABLED": True,
+                                     "WTF_CSRF_SSL_STRICT": True}), patch.dict(
+            os.environ, {"DEVELOPER_EMAIL": "demo@clean.co", "GOOGLE_ADS_QUOTE_CONVERSION_LABEL": "test-label"}
+        ):
+            with client.session_transaction(base_url=origin) as state:
+                state["business_id"] = get_default_business_id()
+            for query in ("", "?_dbg=1"):
+                with self.subTest(query=query):
+                    page = client.get(path + query, headers=proxy_headers, **request_options)
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn("Strict-Transport-Security", page.headers)
+                    self.assertEqual(page.headers["Cache-Control"], "no-store")
+                    token = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+                    data = {"csrf_token": token, "country": "CA", "flow": "single", "scenario": "success"}
+                    for referer in (None, "https://tagassistant.google.com/"):
+                        headers = dict(proxy_headers)
+                        if referer:
+                            headers["Referer"] = referer
+                        rejected = client.post(path + query, data=data, headers=headers, **request_options)
+                        self.assertEqual(rejected.status_code, 400)
+                    browser_headers = dict(proxy_headers)
+                    if page.headers["Referrer-Policy"] != "no-referrer":
+                        browser_headers["Referer"] = origin + path + query
+                    invalid_token = client.post(path + query, data={**data, "csrf_token": "invalid"},
+                                                headers=browser_headers, **request_options)
+                    self.assertEqual(invalid_token.status_code, 400)
+                    submitted = client.post(path + query, data=data, headers=browser_headers, **request_options)
+                    self.assertEqual(submitted.status_code, 303, submitted.text)
+                    self.assertEqual(page.headers["Referrer-Policy"], "same-origin")
+                    result = client.get(submitted.location, headers=proxy_headers, **request_options)
+                    self.assertIn(b"Scenario passed", result.data)
+                    self.assertIn(b"quote_conversion_diagnostic", result.data)
 
     def test_site_activity_counts_visits_and_chat_without_exposing_messages(self):
         visitor = app.test_client()

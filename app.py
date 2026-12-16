@@ -2819,7 +2819,7 @@ def add_security_headers(response):
     if request.endpoint in {"support_chat", "support_inbox", "developer_feedback", "developer_verify", "activity_dashboard"}:
         response.headers["Cache-Control"] = "no-store"
     if request.endpoint in {"compare_quotes", "request_received", "multiple_quotes_received",
-                           "quote_conversion", "developer_conversion_test", "review_cleaner", "customer_booking"}:
+                           "quote_conversion", "review_cleaner", "customer_booking"}:
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -2830,6 +2830,9 @@ def add_security_headers(response):
     analytics_script = " https://www.googletagmanager.com" if ga_page or ads_page else ""
     diagnostic_page = request.endpoint == "developer_conversion_test"
     if diagnostic_page:
+        # Flask-WTF requires the same-origin Referer on HTTPS form submissions.
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Cache-Control"] = "no-store"
         analytics_script = " https://www.googletagmanager.com"
     analytics_connect = (
         "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; "
