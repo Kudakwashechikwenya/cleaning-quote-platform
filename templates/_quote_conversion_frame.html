@@ -1,0 +1,3 @@
+{% if ads_quote_label and session.get('quote_conversion_id') == conversion_quote_id %}
+<iframe hidden title="Quote conversion measurement" src="{{ url_for('quote_conversion') }}" referrerpolicy="no-referrer"></iframe>
+{% endif %}

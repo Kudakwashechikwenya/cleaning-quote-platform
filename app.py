@@ -155,6 +155,8 @@ def select_interface_language():
 def language_context():
     return {
         "ui_language": getattr(g, "language", "en"),
+        "ads_quote_label": os.getenv("GOOGLE_ADS_QUOTE_CONVERSION_LABEL", "").strip(),
+        "quote_form_nonce": lambda: secrets.token_urlsafe(24),
         "quote_drafting_enabled": bool(os.getenv("OLLAMA_API_KEY", "").strip() and os.getenv("OLLAMA_QUOTE_MODEL", "").strip()),
         "tr": lambda english, spanish: spanish if getattr(g, "language", "en") == "es" else english,
     }
@@ -1748,6 +1750,14 @@ def support_inbox():
     return render_template("support_inbox.html", chats=chats, chat=chat)
 
 
+def quote_submission_token(purpose):
+    nonce = request.form.get("submission_nonce", "")
+    csrf_session = session.get("csrf_token")
+    if not csrf_session or not re.fullmatch(r"[A-Za-z0-9_-]{32}", nonce):
+        return secrets.token_urlsafe(32)
+    return hmac.digest(app.secret_key.encode(), f"{purpose}:{csrf_session}:{nonce}".encode(), "sha256").hex()
+
+
 @app.post("/quote-requests")
 @limiter.limit("10 per hour")
 def create_quote_request():
@@ -1796,7 +1806,7 @@ def create_quote_request():
         frequency=frequency,
         notes=notes,
         created_at=datetime.now(timezone.utc).isoformat(),
-        confirmation_token=secrets.token_urlsafe(32),
+        confirmation_token=quote_submission_token('single-quote'),
         consent_at=datetime.now(timezone.utc).isoformat(),
         preferred_date=preferred_date or None,
         customer_language=getattr(g, "language", "en"),
@@ -1815,7 +1825,8 @@ def create_quote_request():
             INSERT INTO quote_requests (
                 business_id, customer_name, email, phone, property_type, bedrooms, bathrooms,
                 frequency, notes, status, estimated_price, proposal, created_at, confirmation_token, consent_at, preferred_date, customer_language, currency
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (confirmation_token) DO NOTHING RETURNING id
             """,
             (
                 quote_request.business_id,
@@ -1838,7 +1849,10 @@ def create_quote_request():
                 quote_request.currency,
             ),
         ))
-        quote_request.id = cursor.fetchone()["id"]
+        saved = cursor.fetchone()
+        if saved is None:
+            return redirect(url_for("request_received", token=quote_request.confirmation_token))
+        quote_request.id = saved["id"]
     if business:
         provider_language = business_profile(business).get("interface_language", "en")
         send_email(
@@ -1858,6 +1872,7 @@ def create_quote_request():
             reply_to=business.email,
         )
     record_activity("Quote forms submitted")
+    session["quote_conversion_id"] = quote_request.id
     return redirect(url_for("request_received", token=quote_request.confirmation_token))
 
 
@@ -1927,11 +1942,12 @@ def create_multiple_quote_requests():
         ), 400
 
     created_requests = []
-    comparison_token = secrets.token_urlsafe(32)
+    comparison_token = quote_submission_token('multi-quote')
+    first_confirmation_token = quote_submission_token('multi-quote-first')
     comparison_url = url_for("compare_quotes", token=comparison_token, _external=True)
     created_at = datetime.now(timezone.utc).isoformat()
     with get_connection() as connection:
-        for business in businesses:
+        for index, business in enumerate(businesses):
             quote_request = QuoteRequest(
                 id=0,
                 business_id=business.id,
@@ -1944,7 +1960,7 @@ def create_multiple_quote_requests():
                 frequency=frequency,
                 notes=notes,
                 created_at=created_at,
-                confirmation_token=secrets.token_urlsafe(32),
+                confirmation_token=first_confirmation_token if index == 0 else secrets.token_urlsafe(32),
                 consent_at=created_at,
                 preferred_date=preferred_date or None,
                 customer_language=getattr(g, "language", "en"),
@@ -1956,7 +1972,8 @@ def create_multiple_quote_requests():
                 INSERT INTO quote_requests (
                     business_id, customer_name, email, phone, property_type, bedrooms, bathrooms,
                     frequency, notes, status, estimated_price, proposal, created_at, confirmation_token, consent_at, preferred_date, customer_language, comparison_token, currency
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (confirmation_token) DO NOTHING RETURNING id
                 """,
                 (
                     business.id, customer_name, email, phone, property_type, bedrooms, bathrooms,
@@ -1964,7 +1981,10 @@ def create_multiple_quote_requests():
                     quote_request.proposal, created_at, quote_request.confirmation_token, created_at, quote_request.preferred_date, quote_request.customer_language, comparison_token, quote_request.currency,
                 ),
             ))
-            quote_request.id = cursor.fetchone()["id"]
+            saved = cursor.fetchone()
+            if saved is None:
+                return redirect(url_for("multiple_quotes_received", token=comparison_token), code=303)
+            quote_request.id = saved["id"]
             created_requests.append((business, quote_request))
     for business, quote_request in created_requests:
         provider_language = business_profile(business).get("interface_language", "en")
@@ -1989,20 +2009,44 @@ def create_multiple_quote_requests():
             f"Hola {customer_name},\n\nTu solicitud fue enviada a {len(created_requests)} proveedores de limpieza:\n\n{summary}\n\nEstos son estimados iniciales, no precios finales. Cada proveedor puede responder por separado.") + f"\n\n{comparison_url}",
     )
     record_activity("Quote forms submitted")
-    return render_template("multi_request_received.html", customer_name=customer_name, requests=created_requests, comparison_url=comparison_url)
+    session["quote_conversion_id"] = created_requests[0][1].id
+    return redirect(url_for("multiple_quotes_received", token=comparison_token), code=303)
 
 
-@app.get("/compare-quotes/<token>")
-def compare_quotes(token: str):
+def comparison_requests(token):
     with get_connection() as connection:
         rows = connection.execute(*database_query(
             "SELECT * FROM quote_requests WHERE comparison_token = ? ORDER BY id", (token,)
         )).fetchall()
-    if not rows:
+    return [QuoteRequest(**dict(row)) for row in rows]
+
+
+@app.get("/requests-received/<token>")
+def multiple_quotes_received(token):
+    quotes = comparison_requests(token)
+    if not quotes:
+        return "Quote requests not found", 404
+    requests = [(get_business(quote.business_id), quote) for quote in quotes]
+    return render_template("multi_request_received.html", customer_name=quotes[0].customer_name,
+                           requests=requests, comparison_url=url_for("compare_quotes", token=token),
+                           conversion_quote_id=quotes[0].id)
+
+
+@app.get("/quote-conversion")
+def quote_conversion():
+    quote_id = session.pop("quote_conversion_id", None)
+    if not quote_id or not os.getenv("GOOGLE_ADS_QUOTE_CONVERSION_LABEL", "").strip():
+        return "", 204
+    return render_template("quote_conversion.html", conversion_quote_id=quote_id)
+
+
+@app.get("/compare-quotes/<token>")
+def compare_quotes(token: str):
+    quotes = comparison_requests(token)
+    if not quotes:
         return "Quote comparison not found", 404
     offers = []
-    for row in rows:
-        quote = QuoteRequest(**dict(row))
+    for quote in quotes:
         business = get_business(quote.business_id)
         if business is not None:
             offers.append((business, quote, quote.offer, business_review_summary(business.id)))
@@ -2020,7 +2064,7 @@ def request_received(token: str):
         review = connection.execute(*database_query("SELECT id FROM reviews WHERE quote_request_id = ?", (quote_request.id,))).fetchone()
         booking = connection.execute(*database_query("SELECT * FROM cleaning_bookings WHERE quote_id = ?", (quote_request.id,))).fetchone()
     return render_template("received.html", quote_request=quote_request, review_submitted=bool(review),
-                           booking=booking)
+                           booking=booking, conversion_quote_id=quote_request.id)
 
 
 @app.template_filter("booking_time")
@@ -2659,21 +2703,37 @@ def add_security_headers(response):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     if request.endpoint in {"support_chat", "support_inbox", "developer_feedback", "developer_verify", "activity_dashboard"}:
         response.headers["Cache-Control"] = "no-store"
-    if request.endpoint in {"compare_quotes", "request_received", "review_cleaner", "customer_booking"}:
+    if request.endpoint in {"compare_quotes", "request_received", "multiple_quotes_received",
+                           "quote_conversion", "review_cleaner", "customer_booking"}:
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     ga_page = request.endpoint in {"home", "for_cleaners", "cleaner_directory"}
-    analytics_script = " https://www.googletagmanager.com" if ga_page else ""
+    ads_page = request.endpoint == "quote_conversion" or (
+        ga_page and bool(os.getenv("GOOGLE_ADS_QUOTE_CONVERSION_LABEL", "").strip())
+    )
+    analytics_script = " https://www.googletagmanager.com" if ga_page or ads_page else ""
     analytics_connect = (
         "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; "
-        if ga_page else ""
+        if ga_page or ads_page else ""
     )
+    if ads_page:
+        analytics_script += " https://www.googleadservices.com https://www.google.com"
+        analytics_connect = analytics_connect.rstrip("; ") + (
+            " https://www.googleadservices.com https://googleads.g.doubleclick.net"
+            " https://ad.doubleclick.net https://pagead2.googlesyndication.com"
+            " https://www.google.com https://www.google.ca; "
+        )
+    frame_ancestors = "'none'"
+    if request.endpoint == "quote_conversion":
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        frame_ancestors = "'self'"
+    analytics_frames = "frame-src 'self' https://www.googletagmanager.com; " if ads_page else ""
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' https: data:; "
         f"style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'{analytics_script}; "
-        f"{analytics_connect}"
-        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        f"{analytics_connect}{analytics_frames}"
+        f"frame-ancestors {frame_ancestors}; base-uri 'self'; form-action 'self'"
     )
     if request.is_secure:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"

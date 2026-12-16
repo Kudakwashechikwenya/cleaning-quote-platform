@@ -97,6 +97,10 @@ To email the previous completed UTC day's totals to the owner at 6:00 p.m. Centr
 
 The command checks America/Chicago time and sends at the matching UTC hour only. Share the web service's `DATABASE_URL`, `DEVELOPER_EMAIL`, `RESEND_API_KEY`, `MAIL_FROM`, `SECRET_KEY`, and `RATELIMIT_STORAGE_URI` with the job. Keep `DEBUG=False` and `SESSION_COOKIE_SECURE=True`. Use `flask --app app send-activity-digest --preview` to print the summary without sending email.
 
+### Google Ads quote conversions
+
+Set `GOOGLE_ADS_QUOTE_CONVERSION_LABEL` to the label for **Customer Quote Request Completed** to enable tracking. The app reuses the existing Google tag and sends one conversion per successful form submission. Multi-cleaner requests count once. The event runs in a separate same-origin frame with the saved quote ID and without the quote details. After deployment, verify the US and Canadian paths in Google Tag Assistant, including a refresh and an invalid submission, before using the conversion for bidding.
+
 ## Production process
 
 Install dependencies and run the app with Gunicorn instead of Flask's development server:

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Quote conversion</title>
+  {% include '_google_tag.html' %}
+  <script>
+    gtag('config', 'AW-18590848715', {
+      page_referrer: '',
+      allow_ad_personalization_signals: false,
+      allow_enhanced_conversions: false
+    });
+    gtag('event', 'conversion', {
+      send_to: {{ ('AW-18590848715/' ~ ads_quote_label)|tojson }},
+      transaction_id: {{ conversion_quote_id|string|tojson }},
+      page_referrer: ''
+    });
+  </script>
+</head>
+<body></body>
+</html>

@@ -1,18 +1,28 @@
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-HK29C8ZJV8" referrerpolicy="no-referrer"></script>
+  {% include '_google_tag.html' %}
   <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag() { window.dataLayer.push(arguments); }
     const analyticsLocation = new URL(window.location.pathname, window.location.origin);
     const campaignParams = new URLSearchParams(window.location.search);
     if (campaignParams.get('utm_campaign') === 'dfw_cleaner_search' &&
         campaignParams.get('utm_source') === 'google' && campaignParams.get('utm_medium') === 'cpc') {
       analyticsLocation.search = 'utm_source=google&utm_medium=cpc&utm_campaign=dfw_cleaner_search';
     }
-    gtag('js', new Date());
     gtag('config', 'G-HK29C8ZJV8', {
       page_location: analyticsLocation.href,
       page_referrer: document.referrer ? new URL(document.referrer).origin : '',
       allow_google_signals: false,
       allow_ad_personalization_signals: false
     });
+    {% if ads_quote_label %}
+    const adsLocation = new URL(analyticsLocation);
+    for (const parameter of ['gclid', 'gbraid', 'wbraid']) {
+      const value = campaignParams.get(parameter);
+      if (value && /^[A-Za-z0-9_-]{1,256}$/.test(value)) adsLocation.searchParams.set(parameter, value);
+    }
+    gtag('config', 'AW-18590848715', {
+      page_location: adsLocation.href,
+      page_referrer: '',
+      allow_ad_personalization_signals: false,
+      allow_enhanced_conversions: false
+    });
+    {% endif %}
   </script>

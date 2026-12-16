@@ -418,7 +418,9 @@ class QuotePlatformTests(unittest.TestCase):
         self.assertIn(b"Second Cleaning Co", selection.data)
         self.assertIn(b"Send to 2 providers", selection.data)
 
-        with patch("app.send_email", return_value=True) as mocked_email:
+        with patch("app.send_email", return_value=True) as mocked_email, patch.dict(
+            os.environ, {"GOOGLE_ADS_QUOTE_CONVERSION_LABEL": "test-label"}
+        ):
             response = self.client.post("/quote-requests/multiple", data={
                 "business_id": [str(first_business_id), str(second_business.id)],
                 "customer_name": "Taylor Homeowner",
@@ -431,6 +433,15 @@ class QuotePlatformTests(unittest.TestCase):
                 "notes": "Please focus on the kitchen.",
                 "consent": "yes",
             })
+            self.assertEqual(response.status_code, 303)
+            confirmation = self.client.get(response.location)
+            self.assertIn(b'/quote-conversion', confirmation.data)
+            conversion = self.client.get("/quote-conversion")
+            self.assertIn(b'AW-18590848715/test-label', conversion.data)
+            self.assertNotIn(b'taylor@example.com', conversion.data)
+            self.assertEqual(self.client.get("/quote-conversion").status_code, 204)
+            self.assertNotIn(b'/quote-conversion', self.client.get(response.location).data)
+        response = confirmation
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Your cleaning details were sent separately to 2 providers", response.data)
         requests = get_quote_requests()
@@ -790,12 +801,30 @@ class QuotePlatformTests(unittest.TestCase):
             self.assertIn(b"From $42/hour CAD", result.data)
         other_country = self.client.get("/cleaners?country=US&location=Toronto&provider_type=independent")
         self.assertNotIn(b"Toronto Clean Co.", other_country.data)
-        with patch("app.send_email", return_value=True):
-            submitted = self.client.post("/quote-requests", data={
+        self.client.get(f"/q/{get_business(business_id).slug}")
+        with patch("app.send_email", return_value=True), patch.dict(
+            os.environ, {"GOOGLE_ADS_QUOTE_CONVERSION_LABEL": "test-label"}
+        ):
+            form = {
                 "business_id": business_id, "customer_name": "Alex", "email": "alex@example.com",
                 "phone": "555-0100", "property_type": "home", "bedrooms": "2", "bathrooms": "1",
                 "frequency": "one-off", "consent": "yes",
-            })
+                "submission_nonce": "a" * 32,
+            }
+            invalid = self.client.post("/quote-requests", data={**form, "consent": ""})
+            self.assertEqual(invalid.status_code, 400)
+            self.assertEqual(self.client.get("/quote-conversion").status_code, 204)
+            submitted = self.client.post("/quote-requests", data=form)
+            self.assertIn(b"/quote-conversion", self.client.get(submitted.location).data)
+            quote = get_quote_requests()[0]
+            conversion = self.client.get("/quote-conversion")
+            self.assertIn(f'transaction_id: "{quote.id}"'.encode(), conversion.data)
+            self.assertNotIn(b"alex@example.com", conversion.data)
+            duplicate = self.client.post("/quote-requests", data=form)
+            self.assertEqual(duplicate.location, submitted.location)
+            self.assertEqual(len(get_quote_requests()), 1)
+            self.assertNotIn(b"/quote-conversion", self.client.get(submitted.location).data)
+            self.assertEqual(self.client.get("/quote-conversion").status_code, 204)
         self.assertEqual(submitted.status_code, 302)
         self.assertEqual(get_quote_requests()[0].currency, "CAD")
         self.assertIn(b" CAD", self.client.get(submitted.location).data)
