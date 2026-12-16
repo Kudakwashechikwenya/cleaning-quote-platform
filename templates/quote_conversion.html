@@ -11,8 +11,8 @@
       allow_enhanced_conversions: false
     });
     gtag('event', 'conversion', {
-      send_to: {{ ('AW-18590848715/' ~ ads_quote_label)|tojson }},
-      transaction_id: {{ conversion_quote_id|string|tojson }},
+      send_to: {{ conversion.send_to|tojson }},
+      transaction_id: {{ conversion.transaction_id|tojson }},
       page_referrer: ''
     });
   </script>

@@ -39,6 +39,60 @@ class QuotePlatformTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["status"], "ok")
 
+    def test_conversion_diagnostic_requires_platform_owner_and_csrf(self):
+        path = "/developer/conversion-test"
+        with patch.dict(os.environ, {"DEVELOPER_EMAIL": "someone-else@example.invalid"}):
+            self.assertEqual(self.client.get(path).status_code, 404)
+            self.assertEqual(self.client.post(path, data={"country": "US"}).status_code, 404)
+        with patch.dict(os.environ, {"DEVELOPER_EMAIL": "demo@clean.co"}):
+            self.assertEqual(app.test_client().get(path).status_code, 404)
+            self.assertEqual(self.client.get(path).headers["Cache-Control"], "no-store")
+            app.config["WTF_CSRF_ENABLED"] = True
+            try:
+                self.assertEqual(self.client.post(path, data={"country": "US"}).status_code, 400)
+            finally:
+                app.config["WTF_CSRF_ENABLED"] = False
+
+    def test_conversion_diagnostic_exercises_both_countries_without_production_side_effects(self):
+        path = "/developer/conversion-test"
+        with self.client.session_transaction() as state:
+            state["quote_conversion_id"] = 999
+        with patch.dict(os.environ, {
+            "DEVELOPER_EMAIL": "demo@clean.co",
+            "GOOGLE_ADS_QUOTE_CONVERSION_LABEL": "test-label",
+            "RESEND_API_KEY": "test-key",
+            "MAIL_FROM": "owner@example.invalid",
+        }), patch("app.urlopen") as outbound:
+            for country, currency in (("US", "USD"), ("CA", "CAD")):
+                for flow, rows in (("single", 1), ("multiple", 2)):
+                    for scenario in ("success", "invalid", "duplicate"):
+                        with self.subTest(country=country, flow=flow, scenario=scenario):
+                            response = self.client.post(path, data={
+                                "country": country, "flow": flow, "scenario": scenario,
+                            })
+                            self.assertEqual(response.status_code, 303)
+                            response = self.client.get(response.location)
+                            self.assertEqual(response.status_code, 200)
+                            self.assertIn(b"Scenario passed", response.data)
+                            self.assertNotIn(b"gtag('event', 'conversion'", response.data)
+                            if scenario == "invalid":
+                                self.assertIn(b"HTTP 400", response.data)
+                                self.assertNotIn(b"quote_conversion_diagnostic", response.data)
+                            else:
+                                self.assertEqual(response.data.count(b"event: 'quote_conversion_diagnostic'"), 1)
+                                self.assertIn(b"AW-18590848715/test-label", response.data)
+                                self.assertIn(f"{rows} ({currency})".encode(), response.data)
+                            if scenario == "duplicate":
+                                self.assertIn(b"Repeat produced a conversion</dt><dd>No", response.data)
+                            self.assertNotIn(b"quote_conversion_diagnostic", self.client.get(path).data)
+            outbound.assert_not_called()
+        self.assertEqual(get_quote_requests(), [])
+        self.assertIsNone(get_business_by_email("cleaner-1@example.invalid"))
+        with get_connection() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM activity_totals").fetchone()[0], 0)
+        with self.client.session_transaction() as state:
+            self.assertEqual(state["quote_conversion_id"], 999)
+
     def test_site_activity_counts_visits_and_chat_without_exposing_messages(self):
         visitor = app.test_client()
         for _ in range(2):

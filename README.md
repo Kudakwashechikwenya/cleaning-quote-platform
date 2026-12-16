@@ -101,6 +101,8 @@ The command checks America/Chicago time and sends at the matching UTC hour only.
 
 Set `GOOGLE_ADS_QUOTE_CONVERSION_LABEL` to the label for **Customer Quote Request Completed** to enable tracking. The app reuses the existing Google tag and sends one conversion per successful form submission. Multi-cleaner requests count once. The event runs in a separate same-origin frame with the saved quote ID and without the quote details. After deployment, verify the US and Canadian paths in Google Tag Assistant, including a refresh and an invalid submission, before using the conversion for bidding.
 
+The account configured in `DEVELOPER_EMAIL` can open **Dashboard → Test quote tracking**. To inspect a run, connect Tag Assistant directly to `/developer/conversion-test` while signed in. Choose a country, quote flow, and scenario, then inspect `quote_conversion_diagnostic` in the Data Layer view. A successful quote produces one diagnostic event, an invalid one produces none, and a repeat adds no second event. Each run uses an isolated in-memory SQLite database. The diagnostic checks the configured destination and application behavior without submitting a Google Ads conversion or testing ad-click attribution.
+
 ## Production process
 
 Install dependencies and run the app with Gunicorn instead of Flask's development server:

@@ -10,6 +10,7 @@ import sqlite3
 import unicodedata
 from io import BytesIO
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
@@ -20,13 +21,14 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import click
-from flask import Flask, Response, g, jsonify, make_response, redirect, render_template, request, session, url_for
+from flask import Flask, Response, g, has_request_context, jsonify, make_response, redirect, render_template, request, session, url_for
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
-from flask_wtf.csrf import CSRFProtect, CSRFError
+from flask_wtf.csrf import CSRFProtect, CSRFError, generate_csrf
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.datastructures import MultiDict
 from werkzeug.security import check_password_hash, generate_password_hash
 try:
     from dotenv import load_dotenv
@@ -221,6 +223,8 @@ def send_verification_email(business: "Business") -> bool:
 
 def send_email(to_address: str, subject: str, body: str, reply_to: str | None = None,
                *, idempotency_key: str | None = None) -> bool:
+    if quote_test_database() is not None:
+        return True
     api_key = os.getenv("RESEND_API_KEY")
     mail_from = os.getenv("MAIL_FROM")
     if not api_key or not mail_from:
@@ -362,8 +366,16 @@ def distance_km(origin, destination):
     return 12742 * math.asin(math.sqrt(min(1, arc)))
 
 
+def quote_test_database():
+    return getattr(g, "quote_test_database", None) if has_request_context() else None
+
+
+def use_postgres():
+    return quote_test_database() is None and bool(app.config["DATABASE_URL"])
+
+
 def database_query(query: str, parameters: tuple = ()) -> tuple[str, tuple]:
-    if app.config["DATABASE_URL"]:
+    if use_postgres():
         return query.replace("?", "%s"), parameters
     return query, parameters
 
@@ -493,7 +505,10 @@ app.jinja_env.filters["friendly_time"] = format_timestamp
 
 
 def get_connection():
-    if app.config["DATABASE_URL"]:
+    isolated = quote_test_database()
+    if isolated is not None:
+        return isolated
+    if use_postgres():
         if psycopg is None:
             raise RuntimeError("psycopg is required when DATABASE_URL is configured")
         return psycopg.connect(app.config["DATABASE_URL"], row_factory=dict_row)
@@ -506,7 +521,7 @@ def get_connection():
 
 def init_db() -> None:
     with get_connection() as connection:
-        if app.config["DATABASE_URL"]:
+        if use_postgres():
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS businesses (
@@ -1008,6 +1023,8 @@ def is_developer() -> bool:
 
 
 def record_activity(*events):
+    if quote_test_database() is not None:
+        return True
     day = datetime.now(timezone.utc).date().isoformat()
     try:
         if developer_account():
@@ -1750,8 +1767,8 @@ def support_inbox():
     return render_template("support_inbox.html", chats=chats, chat=chat)
 
 
-def quote_submission_token(purpose):
-    nonce = request.form.get("submission_nonce", "")
+def quote_submission_token(purpose, form):
+    nonce = form.get("submission_nonce", "")
     csrf_session = session.get("csrf_token")
     if not csrf_session or not re.fullmatch(r"[A-Za-z0-9_-]{32}", nonce):
         return secrets.token_urlsafe(32)
@@ -1761,7 +1778,10 @@ def quote_submission_token(purpose):
 @app.post("/quote-requests")
 @limiter.limit("10 per hour")
 def create_quote_request():
-    form = request.form
+    return submit_quote_request(request.form)
+
+
+def submit_quote_request(form):
     try:
         business_id = int(form.get("business_id", ""))
         bedrooms = int(form.get("bedrooms", ""))
@@ -1806,7 +1826,7 @@ def create_quote_request():
         frequency=frequency,
         notes=notes,
         created_at=datetime.now(timezone.utc).isoformat(),
-        confirmation_token=quote_submission_token('single-quote'),
+        confirmation_token=quote_submission_token("single-quote", form),
         consent_at=datetime.now(timezone.utc).isoformat(),
         preferred_date=preferred_date or None,
         customer_language=getattr(g, "language", "en"),
@@ -1872,7 +1892,7 @@ def create_quote_request():
             reply_to=business.email,
         )
     record_activity("Quote forms submitted")
-    session["quote_conversion_id"] = quote_request.id
+    quote_conversion_state()["quote_conversion_id"] = quote_request.id
     return redirect(url_for("request_received", token=quote_request.confirmation_token))
 
 
@@ -1902,8 +1922,11 @@ def request_multiple_quotes():
 @app.post("/quote-requests/multiple")
 @limiter.limit("5 per hour")
 def create_multiple_quote_requests():
-    businesses = selected_directory_businesses(request.form.getlist("business_id"))
-    form = request.form
+    return submit_multiple_quote_requests(request.form)
+
+
+def submit_multiple_quote_requests(form):
+    businesses = selected_directory_businesses(form.getlist("business_id"))
     try:
         bedrooms = int(form.get("bedrooms", ""))
         bathrooms = int(form.get("bathrooms", ""))
@@ -1942,8 +1965,8 @@ def create_multiple_quote_requests():
         ), 400
 
     created_requests = []
-    comparison_token = quote_submission_token('multi-quote')
-    first_confirmation_token = quote_submission_token('multi-quote-first')
+    comparison_token = quote_submission_token("multi-quote", form)
+    first_confirmation_token = quote_submission_token("multi-quote-first", form)
     comparison_url = url_for("compare_quotes", token=comparison_token, _external=True)
     created_at = datetime.now(timezone.utc).isoformat()
     with get_connection() as connection:
@@ -2009,7 +2032,7 @@ def create_multiple_quote_requests():
             f"Hola {customer_name},\n\nTu solicitud fue enviada a {len(created_requests)} proveedores de limpieza:\n\n{summary}\n\nEstos son estimados iniciales, no precios finales. Cada proveedor puede responder por separado.") + f"\n\n{comparison_url}",
     )
     record_activity("Quote forms submitted")
-    session["quote_conversion_id"] = created_requests[0][1].id
+    quote_conversion_state()["quote_conversion_id"] = created_requests[0][1].id
     return redirect(url_for("multiple_quotes_received", token=comparison_token), code=303)
 
 
@@ -2032,12 +2055,104 @@ def multiple_quotes_received(token):
                            conversion_quote_id=quotes[0].id)
 
 
+def quote_conversion_state():
+    return g.quote_test_conversion if quote_test_database() is not None else session
+
+
+def take_quote_conversion():
+    quote_id = quote_conversion_state().pop("quote_conversion_id", None)
+    label = os.getenv("GOOGLE_ADS_QUOTE_CONVERSION_LABEL", "").strip()
+    if quote_id and label:
+        return {"send_to": f"AW-18590848715/{label}", "transaction_id": str(quote_id)}
+
+
 @app.get("/quote-conversion")
 def quote_conversion():
-    quote_id = session.pop("quote_conversion_id", None)
-    if not quote_id or not os.getenv("GOOGLE_ADS_QUOTE_CONVERSION_LABEL", "").strip():
+    conversion = take_quote_conversion()
+    if not conversion:
         return "", 204
-    return render_template("quote_conversion.html", conversion_quote_id=quote_id)
+    return render_template("quote_conversion.html", conversion=conversion)
+
+
+@app.route("/developer/conversion-test", methods=["GET", "POST"])
+@limiter.limit("12 per minute", methods=["POST"])
+def developer_conversion_test():
+    if not developer_account():
+        return "Not found", 404
+    if request.method == "GET":
+        result = session.pop("conversion_diagnostic_result", None)
+        return render_template("developer_conversion_test.html", **(result or {}))
+    country = request.form.get("country")
+    scenario = request.form.get("scenario")
+    flow = request.form.get("flow")
+    if country not in SERVICE_COUNTRIES or scenario not in {"success", "invalid", "duplicate"} or flow not in {"single", "multiple"}:
+        return "Choose a country, quote flow and scenario.", 400
+
+    generate_csrf()
+    with closing(sqlite3.connect(":memory:")) as connection:
+        connection.row_factory = sqlite3.Row
+        g.quote_test_database = connection
+        g.quote_test_conversion = {}
+        try:
+            result = run_conversion_test(connection, country, flow, scenario)
+        finally:
+            g.pop("quote_test_database", None)
+            g.pop("quote_test_conversion", None)
+    session["conversion_diagnostic_result"] = {
+        "result": result, "country": country, "flow": flow, "scenario": scenario,
+    }
+    return redirect(url_for("developer_conversion_test"), code=303)
+
+
+def run_conversion_test(connection, country, flow, scenario):
+    init_db()
+    provider_count = 2 if flow == "multiple" else 1
+    with connection:
+        connection.executemany(
+            """INSERT INTO businesses (name, email, password_hash, slug, profile_config)
+               VALUES (?, ?, ?, ?, ?)""",
+            [(f"Diagnostic cleaner {number}", f"cleaner-{number}@example.invalid", "", f"diagnostic-{number}",
+              json.dumps({"service_country": country}))
+             for number in range(1, provider_count + 1)],
+        )
+    form = MultiDict({
+        "customer_name": "Diagnostic customer", "email": "customer@example.invalid",
+        "phone": "555-0100", "property_type": "home", "bedrooms": "2", "bathrooms": "1",
+        "frequency": "one-off", "consent": "" if scenario == "invalid" else "yes",
+        "submission_nonce": secrets.token_urlsafe(24),
+    })
+    for number in range(1, provider_count + 1):
+        form.add("business_id", str(number))
+    submit = submit_multiple_quote_requests if flow == "multiple" else submit_quote_request
+    response = make_response(submit(form))
+    conversion = take_quote_conversion()
+    duplicate = None
+    duplicate_conversion = None
+    if scenario == "duplicate":
+        duplicate = make_response(submit(form))
+        duplicate_conversion = take_quote_conversion()
+    quotes = connection.execute("SELECT id, currency FROM quote_requests ORDER BY id").fetchall()
+    invalid = scenario == "invalid"
+    expected_status = 400 if invalid else (303 if flow == "multiple" else 302)
+    tracking_enabled = bool(os.getenv("GOOGLE_ADS_QUOTE_CONVERSION_LABEL", "").strip())
+    passed = (
+        response.status_code == expected_status
+        and len(quotes) == (0 if invalid else provider_count)
+        and all(quote["currency"] == SERVICE_CURRENCIES[country] for quote in quotes)
+        and bool(conversion) == (tracking_enabled and not invalid)
+        and (not conversion or conversion["transaction_id"] == str(quotes[0]["id"]))
+        and (duplicate is None or (
+            duplicate.status_code == expected_status and duplicate.location == response.location
+            and duplicate_conversion is None
+        ))
+    )
+    return {
+        "passed": passed, "status": response.status_code, "saved": len(quotes),
+        "currency": quotes[0]["currency"] if quotes else None,
+        "tracking_enabled": tracking_enabled, "conversion": conversion,
+        "duplicate_status": duplicate.status_code if duplicate is not None else None,
+        "duplicate_conversion": bool(duplicate_conversion),
+    }
 
 
 @app.get("/compare-quotes/<token>")
@@ -2704,7 +2819,7 @@ def add_security_headers(response):
     if request.endpoint in {"support_chat", "support_inbox", "developer_feedback", "developer_verify", "activity_dashboard"}:
         response.headers["Cache-Control"] = "no-store"
     if request.endpoint in {"compare_quotes", "request_received", "multiple_quotes_received",
-                           "quote_conversion", "review_cleaner", "customer_booking"}:
+                           "quote_conversion", "developer_conversion_test", "review_cleaner", "customer_booking"}:
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -2713,6 +2828,9 @@ def add_security_headers(response):
         ga_page and bool(os.getenv("GOOGLE_ADS_QUOTE_CONVERSION_LABEL", "").strip())
     )
     analytics_script = " https://www.googletagmanager.com" if ga_page or ads_page else ""
+    diagnostic_page = request.endpoint == "developer_conversion_test"
+    if diagnostic_page:
+        analytics_script = " https://www.googletagmanager.com"
     analytics_connect = (
         "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; "
         if ga_page or ads_page else ""
@@ -2729,8 +2847,9 @@ def add_security_headers(response):
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
         frame_ancestors = "'self'"
     analytics_frames = "frame-src 'self' https://www.googletagmanager.com; " if ads_page else ""
+    image_sources = "'self' data:" if diagnostic_page else "'self' https: data:"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' https: data:; "
+        f"default-src 'self'; img-src {image_sources}; "
         f"style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'{analytics_script}; "
         f"{analytics_connect}{analytics_frames}"
         f"frame-ancestors {frame_ancestors}; base-uri 'self'; form-action 'self'"

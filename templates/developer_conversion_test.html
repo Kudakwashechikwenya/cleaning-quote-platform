@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Test quote tracking | Cleaning Market</title>
+  <style>
+    body { margin: 2rem auto; padding: 0 1rem; max-width: 42rem; background: #fbfaf5; color: #172d25; font: 1rem/1.5 system-ui, sans-serif; }
+    a { color: #1d7353; }
+    form, section { margin-top: 1.5rem; padding: 1.25rem; background: #fff; border: 1px solid #d5ded6; border-radius: .5rem; }
+    form { display: grid; gap: 1rem; }
+    label { display: grid; gap: .25rem; font-weight: 600; }
+    select, button { padding: .6rem; font: inherit; }
+    button { justify-self: start; background: #1d7353; color: #fff; border: 0; border-radius: .25rem; cursor: pointer; }
+    dt { font-weight: 600; }
+    dd { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+  </style>
+  {% include '_google_tag.html' %}
+  {% if result and result.passed and result.conversion %}
+    <script>
+      window.dataLayer.push({
+        event: 'quote_conversion_diagnostic',
+        test_only: true,
+        diagnostic_destination: {{ result.conversion.send_to|tojson }},
+        diagnostic_transaction_id: {{ result.conversion.transaction_id|tojson }},
+        country: {{ country|tojson }},
+        quote_flow: {{ flow|tojson }},
+        scenario: {{ scenario|tojson }}
+      });
+    </script>
+  {% endif %}
+</head>
+<body>
+  <main>
+    <a href="{{ url_for('dashboard') }}">Back to dashboard</a>
+    <h1>Test quote tracking</h1>
+    <p>Runs with temporary test data. A successful run creates a diagnostic event for Tag Assistant. Google Ads does not receive a customer conversion.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Country
+        <select name="country">
+          <option value="US" {% if country == 'US' %}selected{% endif %}>United States</option>
+          <option value="CA" {% if country == 'CA' %}selected{% endif %}>Canada</option>
+        </select>
+      </label>
+      <label>Quote flow
+        <select name="flow">
+          <option value="single" {% if flow == 'single' %}selected{% endif %}>One cleaner</option>
+          <option value="multiple" {% if flow == 'multiple' %}selected{% endif %}>Multiple cleaners</option>
+        </select>
+      </label>
+      <label>Scenario
+        <select name="scenario">
+          <option value="success" {% if scenario == 'success' %}selected{% endif %}>Successful submission</option>
+          <option value="invalid" {% if scenario == 'invalid' %}selected{% endif %}>Missing quote consent</option>
+          <option value="duplicate" {% if scenario == 'duplicate' %}selected{% endif %}>Repeat the same submission</option>
+        </select>
+      </label>
+      <button type="submit">Run diagnostic</button>
+    </form>
+    {% if result %}
+      <section aria-labelledby="diagnostic-result">
+        <h2 id="diagnostic-result">{{ 'Scenario passed' if result.passed else 'Scenario failed' }}</h2>
+        <dl>
+          <dt>Quote submission status</dt><dd>HTTP {{ result.status }}</dd>
+          <dt>Quotes saved in the temporary database</dt><dd>{{ result.saved }}{% if result.currency %} ({{ result.currency }}){% endif %}</dd>
+          {% if result.duplicate_status is not none %}
+            <dt>Repeat submission status</dt><dd>HTTP {{ result.duplicate_status }}</dd>
+            <dt>Repeat produced a conversion</dt><dd>{{ 'Yes' if result.duplicate_conversion else 'No' }}</dd>
+          {% endif %}
+          <dt>Browser diagnostic event</dt>
+          <dd>{% if result.passed and result.conversion %}<code>quote_conversion_diagnostic</code>{% else %}None{% endif %}</dd>
+          {% if result.passed and result.conversion %}
+            <dt>Configured conversion destination</dt><dd><code>{{ result.conversion.send_to }}</code></dd>
+          {% endif %}
+        </dl>
+        {% if not result.tracking_enabled %}
+          <p>Set <code>GOOGLE_ADS_QUOTE_CONVERSION_LABEL</code> to include conversion measurement in this test.</p>
+        {% endif %}
+      </section>
+    {% endif %}
+  </main>
+</body>
+</html>
